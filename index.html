@@ -2223,16 +2223,22 @@ const authErrText = (e) => {
   return msg || 'Алдаа гарлаа';
 };
 
+const withTimeout = (p, ms, msg) => Promise.race([
+  p,
+  new Promise((_, rej) => setTimeout(() => rej(new Error(msg || 'Хариу өгөх хугацаа хэтэрлээ. Дахин оролдоно уу.')), ms))
+]);
+
 const teacherSignIn = async (email, password) => {
   const auth = getAuth();
-  if (!auth) throw new Error('Firebase Auth холбогдоогүй. Интернетээ шалгана уу.');
-  const cred = await auth.signInWithEmailAndPassword(teacherLoginToEmail(email), password);
+  if (!auth) throw new Error('Firebase Auth холбогдоогүй. Интернэт холболтоо шалгана уу.');
+  const cred = await withTimeout(auth.signInWithEmailAndPassword(teacherLoginToEmail(email), password), 30000, 'Firebase нэвтрэлт хариу өгсөнгүй. Интернэт холболтоо шалгаад дахин оролдоно уу.');
   try {
-    const r = (await withAuthRetry(() => getDb().ref('users/' + cred.user.uid + '/role').once('value'))).val();
+    const snap = await withTimeout(withAuthRetry(() => getDb().ref('users/' + cred.user.uid + '/role').once('value')), 8000, 'role timeout').catch(() => null);
+    const r = snap ? snap.val() : null;
     if (r === 'student') {
       // `teachers/{uid}` бичлэг байвал админы үүсгэсэн багш — хуучин 'student' role-ыг үл харгалзана
       let isTeacher = false;
-      try { isTeacher = !!(await withAuthRetry(() => getDb().ref('teachers/' + cred.user.uid).once('value'))).val(); } catch (_) { isTeacher = true; }
+      try { isTeacher = !!(await withTimeout(withAuthRetry(() => getDb().ref('teachers/' + cred.user.uid).once('value')), 8000, 'role timeout')).val(); } catch (_) { isTeacher = true; }
       if (!isTeacher) { await auth.signOut(); throw new Error('Энэ сурагчийн акаунт байна. Сурагчаар нэвтэрнэ үү.'); }
     }
   } catch (e) { if (String(e.message).includes('сурагчийн')) throw e; }
@@ -2445,7 +2451,7 @@ const normalizeVariants = (exam) => {
 
 // Auth token DB-д шилжихийг хүлээж, PERMISSION_DENIED үед дахин оролдоно
 const withAuthRetry = async (fn) => {
-  try { const u = getAuth()?.currentUser; if (u) await u.getIdToken(true); } catch {}
+  try { const u = getAuth()?.currentUser; if (u) await Promise.race([u.getIdToken(true), new Promise(r => setTimeout(r, 4000))]); } catch {}
   for (let i = 0; i < 5; i++) {
     try {
       return await Promise.race([
