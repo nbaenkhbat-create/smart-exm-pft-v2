@@ -1715,6 +1715,60 @@ h1,h2,h3,h4 { font-family: 'Outfit', sans-serif; }
 .path-choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .path-choice-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
 @media (max-width: 820px) { .path-choice-grid.cols-3 { grid-template-columns: 1fr; } }
+/* AI тест үүсгэгчийн самбар */
+.ait-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .ait-grid { grid-template-columns: 1fr; } }
+.ait-card { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05); overflow: hidden; }
+.ait-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--border); font-family: Outfit, sans-serif; font-weight: 800; font-size: 0.98rem; }
+.ait-card-body { padding: 14px 16px 16px; }
+.ait-sec { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.05em; color: var(--text2); text-transform: uppercase; margin: 14px 0 8px; }
+.ait-card-body > .ait-sec:first-child { margin-top: 0; }
+.ait-drop { border: 1.5px dashed #c4b5fd; border-radius: 14px; background: #faf8ff; padding: 18px 14px 16px; text-align: center; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.ait-drop.over { border-color: var(--violet); background: #f1ebff; }
+.ait-drop-icon { font-size: 1.9rem; line-height: 1; color: var(--violet); margin-bottom: 6px; }
+.ait-drop-title { font-weight: 700; font-size: 0.92rem; }
+.ait-drop-sub { font-size: 0.76rem; color: var(--text2); margin: 4px 0 12px; }
+.ait-range-input { width: min(100%, 280px); padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 0.8rem; text-align: center; background: #fff; color: inherit; outline: none; }
+.ait-range-input:focus { border-color: var(--violet); box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14); }
+.ait-mats { margin-top: 10px; }
+.ait-mat { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; font-size: 0.84rem; background: var(--surface2); }
+.ait-mat-name { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ait-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--border); background: #fff; color: var(--text2); font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: all 0.12s; white-space: nowrap; }
+.ait-chip:hover:not(:disabled) { border-color: var(--violet); color: var(--violet); }
+.ait-chip.on { background: #f1ebff; border-color: #a78bfa; color: var(--violet); box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.1); }
+.ait-chip:disabled { opacity: 0.55; cursor: default; }
+.ait-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ait-stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; }
+.ait-stepper button { width: 36px; height: 36px; border: 0; background: var(--surface2); color: var(--violet); font-size: 1.1rem; font-weight: 800; cursor: pointer; }
+.ait-stepper button:hover { background: #ede9fe; }
+.ait-stepper input { width: 58px; height: 36px; border: 0; text-align: center; font-weight: 800; font-size: 0.95rem; background: #fff; color: inherit; outline: none; -moz-appearance: textfield; }
+.ait-stepper input::-webkit-outer-spin-button, .ait-stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.ait-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ait-level { font-weight: 700; font-size: 0.86rem; margin-bottom: 8px; }
+.ait-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #22c55e 0%, #a3e635 25%, #eab308 50%, #f97316 75%, #ef4444 100%); outline: none; margin: 6px 0 0; }
+.ait-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 3px solid var(--violet); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25); cursor: pointer; }
+.ait-slider::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid var(--violet); cursor: pointer; }
+.ait-ticks { display: flex; justify-content: space-between; padding: 0 2px; margin-top: 7px; font-size: 0.72rem; color: var(--text2); font-weight: 600; }
+.ait-ticks span { width: 12px; text-align: center; }
+.ait-ticks span.on { color: var(--violet); font-weight: 800; }
+.ait-scale-labels { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text2); margin-top: 2px; }
+.ait-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.ait-generate { grid-column: 1 / -1; justify-content: center; background: linear-gradient(90deg, #6d28d9, #7c3aed); color: #fff; font-weight: 800; letter-spacing: 0.03em; padding: 12px 14px; border-radius: 12px; border: 0; font-size: 0.92rem; box-shadow: 0 4px 12px rgba(124, 58, 237, 0.28); }
+.ait-generate:disabled { opacity: 0.55; box-shadow: none; }
+.ait-act-btn { justify-content: center; border-radius: 12px; }
+.ait-chat-head { display: flex; align-items: center; gap: 10px; }
+.ait-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); }
+.ait-collapse { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: #fff; color: var(--text2); cursor: pointer; font-size: 0.8rem; line-height: 1; }
+.ait-chat-body { display: flex; flex-direction: column; min-height: 430px; }
+.ait-msgs { flex: 1 1 auto; max-height: 390px; min-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 2px 8px; }
+.ait-msg { display: flex; gap: 8px; align-items: flex-start; }
+.ait-msg.user { justify-content: flex-end; }
+.ait-avatar { width: 28px; height: 28px; border-radius: 50%; background: #ede9fe; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; flex: 0 0 28px; }
+.ait-bubble { max-width: 86%; background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 9px 12px; font-size: 0.86rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.ait-msg.user .ait-bubble { background: var(--violet); border-color: var(--violet); color: #fff; }
+.ait-chat-input { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--border); padding-top: 12px; margin-top: auto; }
+.ait-send { border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 700; font-size: 0.85rem; background: var(--violet); color: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ait-send:disabled { background: #e5e7eb; color: #94a3b8; cursor: default; }
 @media (max-width: 640px) { .path-choice-grid { grid-template-columns: 1fr; } }
 .path-choice-card {
   border: 2px solid var(--border); border-radius: 18px; padding: 28px 22px;
@@ -5415,8 +5469,22 @@ const AI_TEST_IMG_PER_CALL = 4;
 const AI_TEST_MAX_CALLS = 8;
 const AI_TEST_PDF_TEXT_PAGES = 8;
 const AI_TEST_MAX_PDF_PAGES = 80;
-const AI_TEST_LEVELS = [[1, 'Маш хялбар — текстээс шууд олдох нэг баримт'], [3, 'Хялбар — ойлголт, шууд хэрэглээ'], [5, 'Дунд — тайлбар, харьцуулалт'], [7, 'Хүнд — олон шаттай бодолт, ойролцоо андууруул'], [9, 'Маш хүнд — задлан шинжлэх, нэгтгэх, гүн ойлголт']];
-const aiTestLevelDesc = (n) => { let v = Math.max(1, Math.min(10, Math.round(+n || 5))); let out = AI_TEST_LEVELS[0][1]; for (const [k, d] of AI_TEST_LEVELS) if (v >= k) out = d; return out; };
+const AI_TEST_LEVELS = [[1, 'Маш хялбар (Текстээс шууд)'], [2, 'Хялбар (Ойлголт, шууд хэрэглээ)'], [4, 'Дунд түвшин (Тайлбар, харьцуулалт, дундаж бодолт)'], [7, 'Хүнд (Олон шаттай бодолт, ойролцоо андууруул)'], [9, 'Маш хүнд (Олон хуудас нэгтгэсэн, задлан шинжилсэн бодолт)']];
+const aiTestLevelTitle = (n) => { let v = Math.max(1, Math.min(10, Math.round(+n || 5))); let out = AI_TEST_LEVELS[0][1]; for (const [k, d] of AI_TEST_LEVELS) if (v >= k) out = d; return out; };
+const AI_TEST_QT_OPTS = [['mix', '⚡ Холимог (Бүгд)'], ['mcq', '📝 Сонголттой (A–D)'], ['tf', '✓ Үнэн / Худал'], ['blank', '✎ Нөхөх / Бичих']];
+const AI_TEST_QUICK = [
+  { label: '✨ Хялбар асуулт', text: 'Энэ материалаас хялбар асуултууд зохиож өгөөч.' },
+  { label: '📊 Тооцооны бодлого', text: 'Энэ материалаас тооцооны бодлого бүхий асуултууд зохиож өгөөч.' },
+  { label: '✏ Зөв хариулт B болго', text: 'Асуултуудыг зохиож, бүх асуултын зөв хариултыг B болго.' }
+];
+// «1-15 хуудас» / «1-15» / «5» гэсэн хүрээг задална
+const aiTestParsePageRange = (txt) => {
+  const m = /(\d{1,4})\s*(?:[-–—]|\.\.|to)\s*(\d{1,4})/i.exec(String(txt || ''));
+  if (m) { let a = +m[1], b = +m[2]; if (a > b) { const t = a; a = b; b = t; } return { from: a, to: b }; }
+  const one = /^\s*(\d{1,4})\s*$/.exec(String(txt || ''));
+  if (one) return { from: +one[1], to: +one[1] };
+  return null;
+};
 const AI_TEST_QTYPES = {
   mix: 'Холимог: ихэвчлэн сонголттой (mcq), мөн үнэн/худал (tf) болон нөхөх (blank)',
   mcq: 'Зөвхөн сонголттой (mcq)',
@@ -5713,9 +5781,13 @@ function AiTestStep({ onParsed, onManual, onBack, onTitle, variantCount, onVaria
   const [count, setCount] = useState(10);
   const [level, setLevel] = useState(5);
   const [qtype, setQtype] = useState('mix');
-  const [chat, setChat] = useState([{ role: 'assistant', content: 'Сайн байна уу! Материалаа (PDF, Word, текст, зураг) оруулаад хуудасны хүрээ, асуултын тоо, чанарыг сонгоод «✨ Тест үүсгэх» дарна уу. Эсвэл надад бичээрэй: «3-р бүлгээс 5 хялбар асуулт», «зөвхөн тооцооны бодлого», «хэцүү болго» гэх мэт.' }]);
+  const [chat, setChat] = useState([{ role: 'assistant', content: 'Сайн байна уу, Багш аа! Материалаа оруулаад «AI ТЕСТ ҮҮСГЭХ» дарна уу. Эсвэл надад тушаал өгч болно: «3-р бүлгээс 5 хялбар асуулт», «зөвхөн тооцооны бодлого оруул» гэх мэт.' }]);
   const [chatMsg, setChatMsg] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
+  const [pageRange, setPageRange] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const [chatOpen, setChatOpen] = useState(true);
+  const fileInputRef = useRef(null);
   const pdfRef = useRef({});
   const vLabel = currentVariantLabel || 'A';
 
@@ -5730,12 +5802,16 @@ function AiTestStep({ onParsed, onManual, onBack, onTitle, variantCount, onVaria
     const isDocx = /\.docx$/i.test(name) || /officedocument\.wordprocessingml/i.test(file.type || '');
     const isTxt = /\.(txt|md|csv)$/i.test(name) || /^text\//i.test(file.type || '');
     if (/\.doc$/i.test(name)) throw new Error('Хуучин .doc дэмжигдэхгүй. Word дээр «Save as .docx» хийгээд оруулна уу.');
+    if (file.size > 50e6) throw new Error('Файл 50 MB-аас бага байх ёстой.');
     if (isPdf) {
       if (!window.pdfjsLib) throw new Error('PDF сан ачаалагдаагүй. Хуудсыг дахин ачаална уу.');
-      if (file.size > 60e6) throw new Error('PDF 60 MB-аас бага байх ёстой.');
       const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
       pdfRef.current[id] = { doc, cache: {} };
-      return { id, name, kind: 'pdf', totalPages: doc.numPages, from: 1, to: Math.min(doc.numPages, 12) };
+      const pr = aiTestParsePageRange(pageRange);
+      const total = Math.max(1, doc.numPages || 1);
+      const from = pr ? Math.max(1, Math.min(total, pr.from)) : 1;
+      const to = pr ? Math.max(from, Math.min(total, pr.to)) : Math.min(total, 12);
+      return { id, name, kind: 'pdf', totalPages: total, from, to };
     }
     if (isDocx) {
       if (!window.mammoth) throw new Error('Word сан ачаалагдаагүй. Хуудсыг дахин ачаална уу.');
@@ -5783,6 +5859,19 @@ function AiTestStep({ onParsed, onManual, onBack, onTitle, variantCount, onVaria
     }));
   };
 
+  const applyPageRange = (val) => {
+    setPageRange(val);
+    const pr = aiTestParsePageRange(val);
+    if (!pr) return;
+    setMaterials((prev) => prev.map((m) => {
+      if (m.kind !== 'pdf') return m;
+      const total = Math.max(1, m.totalPages || 1);
+      const from = Math.max(1, Math.min(total, pr.from));
+      const to = Math.max(from, Math.min(total, pr.to));
+      return { ...m, from, to };
+    }));
+  };
+
   const removeMaterial = (id) => {
     if (pdfRef.current[id]) { try { pdfRef.current[id].doc.destroy(); } catch (_) {} delete pdfRef.current[id]; }
     setMaterials((prev) => prev.filter((m) => m.id !== id));
@@ -5809,8 +5898,8 @@ function AiTestStep({ onParsed, onManual, onBack, onTitle, variantCount, onVaria
     onParsed(qs, (j && j.title) || '');
   };
 
-  const sendChat = async () => {
-    const text = chatMsg.trim();
+  const sendChatText = async (raw) => {
+    const text = String(raw || '').trim();
     if (!text || chatBusy) return;
     const next = [...chat, { role: 'user', content: text }];
     setChat(next); setChatMsg(''); setChatBusy(true); setErr('');
@@ -5818,26 +5907,17 @@ function AiTestStep({ onParsed, onManual, onBack, onTitle, variantCount, onVaria
       const r = await aiTestChat({ materials, level, qtype, history: next.slice(0, -1), userText: text, pdfs: pdfRef.current, status: (t) => setStatus(t) });
       setChat((cur) => [...cur, { role: 'assistant', content: r.reply, quiz: r.quiz }]);
     } catch (e) {
-      setChat((cur) => [...cur, { role: 'assistant', content: '⚠ ' + ((e && e.message) || 'AI хариу өгсөнгүй. Дахин оролдоно уу.') }]);
+      setChat((cur) => [...cur, { role: 'assistant', content: '⚠ ' + ((e && e.message) || 'AI хариу өгөөгүй. Дахин оролдоно уу.') }]);
     } finally { setChatBusy(false); setStatus(''); }
   };
+  const sendChat = () => sendChatText(chatMsg);
 
   return (
     <div>
-      <div className="version-indicator" style={{marginBottom:16, flexWrap:'wrap'}}>
-        <div className="version-indicator-icon">{vLabel}</div>
-        <div className="version-indicator-text" style={{flex:'1 1 160px', minWidth:0}}>
-          <div className="version-indicator-label">Хувилбар {vLabel} — AI тест үүсгэх</div>
-          <div className="version-indicator-sub">Багшийн оруулсан материал (PDF / Word / текст / зураг)-аас AI асуулт зохионо.</div>
-        </div>
-        {(variantCount || 1) < 5 && (
-          <button className="btn btn-outline btn-sm" onClick={() => onVariantCountChange && onVariantCountChange()} style={{flexShrink:0}}>➕ Хувилбар</button>
-        )}
-      </div>
-      <div className="ai-hint-box">
+      <div className="ai-hint-box" style={{marginBottom:14}}>
         <div className="ai-icon">🤖</div>
         <div className="ai-hint-text">
-          <strong>AI тест</strong> — ном, гарын авлага, конспект (PDF, Word, текст) эсвэл хуудасны зураг оруулна. Хуудасны хүрээ, асуултын тоо, чанарын түвшинг (1–10) сонгоод «✨ Тест үүсгэх» дарна. AI зөвхөн таны материал дээр үндэслэж асуулт, хариултын түлхүүр зохионо. Дараа нь багш та өөрөө засаж, нийтэлнэ.
+          <strong>AI тест үүсгэгч:</strong> Ном, гарын авлага, конспект (PDF, Word, текст) эсвэл зургаас ухаалаг асуулт, хариултын түлхүүр зохионо.
         </div>
       </div>
       {busy ? (
@@ -5853,93 +5933,142 @@ function AiTestStep({ onParsed, onManual, onBack, onTitle, variantCount, onVaria
           </div>
         </div>
       ) : (
-        <>
-          <div style={{marginBottom:16}}>
-            <div className="form-label">1. Материал (ном, гарын авлага, конспект)</div>
-            <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
-              <label className="btn btn-violet" style={{cursor:'pointer'}}>
-                📁 Файл оруулах
-                <input type="file" accept="image/*,application/pdf,.pdf,.docx,.txt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden
+        <div className="ait-grid">
+          <div className="ait-card">
+            <div className="ait-card-head">
+              <span>✏ Тест үүсгэх тохиргоо (Хувилбар {vLabel})</span>
+              {(variantCount || 1) < 5 && (
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => onVariantCountChange && onVariantCountChange()}>➕ Хувилбар</button>
+              )}
+            </div>
+            <div className="ait-card-body">
+              <div className="ait-sec">1. Материал оруулах</div>
+              <div className={'ait-drop' + (dragOver ? ' over' : '')}
+                onClick={() => fileInputRef.current && fileInputRef.current.click()}
+                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => { e.preventDefault(); setDragOver(false); ingestFiles(e.dataTransfer && e.dataTransfer.files); }}>
+                <div className="ait-drop-icon">☁</div>
+                <div className="ait-drop-title">Файл чирч оруулах эсвэл сонгох</div>
+                <div className="ait-drop-sub">PDF, Word (.docx), Текст (.txt), Зураг (JPG, PNG) · Дээд тал нь 50MB</div>
+                <input className="ait-range-input" placeholder="Хуудасны хүрээ (жишээ: 1-15 хуудас)" value={pageRange}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => applyPageRange(e.target.value)} />
+                <input ref={fileInputRef} type="file" multiple hidden
+                  accept="image/*,application/pdf,.pdf,.docx,.txt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   onChange={(e) => { const fl = e.target.files; ingestFiles(fl); e.target.value = ''; }} />
-              </label>
-              <span className="form-hint">PDF (хуудасны хүрээ сонгоно), Word (.docx), текст (.txt), зураг (JPG/PNG)</span>
-            </div>
-            {reading && <div className="form-hint" style={{marginBottom:8}}>⏳ {status || 'Уншиж байна...'}</div>}
-            {materials.map((m) => (
-              <div key={m.id} style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',padding:'8px 10px',border:'1px solid var(--border)',borderRadius:10,marginBottom:6,fontSize:'0.85rem'}}>
-                <span>{m.kind === 'pdf' ? '📕' : m.kind === 'text' ? '📄' : '🖼'}</span>
-                <span style={{flex:'1 1 140px',minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.name}</span>
-                {m.kind === 'pdf' && (
-                  <span style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
-                    Хуудас
-                    <input className="form-input" type="number" min="1" max={m.totalPages} style={{width:70,padding:'4px 6px',fontSize:'0.8rem'}} value={m.from} onChange={(e) => setRange(m.id, 'from', e.target.value)} />
-                    –
-                    <input className="form-input" type="number" min="1" max={m.totalPages} style={{width:70,padding:'4px 6px',fontSize:'0.8rem'}} value={m.to} onChange={(e) => setRange(m.id, 'to', e.target.value)} />
-                    <span className="form-hint">/ {m.totalPages}</span>
-                  </span>
-                )}
-                {m.kind === 'text' && <span className="form-hint">{m.chars.toLocaleString()} тэмдэгт</span>}
-                {m.kind === 'image' && <span className="form-hint">1 хуудас (зураг)</span>}
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeMaterial(m.id)}>✕</button>
               </div>
-            ))}
+              {reading && <div className="form-hint" style={{marginTop:8}}>⏳ {status || 'Уншиж байна...'}</div>}
+              {materials.length > 0 && (
+                <div className="ait-mats">
+                  {materials.map((m) => (
+                    <div key={m.id} className="ait-mat">
+                      <span>{m.kind === 'pdf' ? '📕' : m.kind === 'text' ? '📄' : '🖼'}</span>
+                      <span className="ait-mat-name" title={m.name}>{m.name}</span>
+                      {m.kind === 'pdf' && (
+                        <span style={{display:'flex',gap:5,alignItems:'center'}}>
+                          <input className="form-input" type="number" min="1" max={m.totalPages} style={{width:58,padding:'3px 6px',fontSize:'0.78rem'}} value={m.from}
+                            onClick={(e) => e.stopPropagation()} onChange={(e) => setRange(m.id, 'from', e.target.value)} />
+                          –
+                          <input className="form-input" type="number" min="1" max={m.totalPages} style={{width:58,padding:'3px 6px',fontSize:'0.78rem'}} value={m.to}
+                            onClick={(e) => e.stopPropagation()} onChange={(e) => setRange(m.id, 'to', e.target.value)} />
+                          <span className="form-hint">/ {m.totalPages} х.</span>
+                        </span>
+                      )}
+                      {m.kind === 'text' && <span className="form-hint">{m.chars.toLocaleString()} тэмдэгт</span>}
+                      {m.kind === 'image' && <span className="form-hint">1 хуудас</span>}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeMaterial(m.id)}>✕</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="ait-sec">2. Асуултын тоо</div>
+              <div className="ait-row">
+                <div className="ait-stepper">
+                  <button type="button" onClick={() => setCount((c) => Math.max(1, c - 1))} aria-label="Хасах">−</button>
+                  <input type="number" min="1" max="50" value={count}
+                    onChange={(e) => setCount(Math.max(1, Math.min(50, Math.round(+e.target.value || 1))))} />
+                  <button type="button" onClick={() => setCount((c) => Math.min(50, c + 1))} aria-label="Нэмэх">+</button>
+                </div>
+                {[5, 10, 15, 20, 30].map((n) => (
+                  <button key={n} type="button" className={'ait-chip' + (count === n ? ' on' : '')} onClick={() => setCount(n)}>{n}</button>
+                ))}
+              </div>
+
+              <div className="ait-sec">3. Асуултын төрөл</div>
+              <div className="ait-chips">
+                {AI_TEST_QT_OPTS.map(([id, lbl]) => (
+                  <button key={id} type="button" className={'ait-chip' + (qtype === id ? ' on' : '')} onClick={() => setQtype(id)}>{lbl}</button>
+                ))}
+              </div>
+
+              <div className="ait-sec">4. Тестийн чанар, хүндрэл (1–10)</div>
+              <div className="ait-level">{level} — {aiTestLevelTitle(level)}</div>
+              <input className="ait-slider" type="range" min="1" max="10" step="1" value={level} onChange={(e) => setLevel(+e.target.value)} />
+              <div className="ait-ticks">
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <span key={n} className={n === level ? 'on' : ''}>{n}</span>)}
+              </div>
+              <div className="ait-scale-labels"><span>хялбар</span><span>маш хүнд</span></div>
+              <div className="form-hint" style={{marginTop:8}}>1: Маш хялбар (текстээс шууд) · 5: Дунд · 10: Олон хуудас нэгтгэсэн хүнд</div>
+
+              {err && <div className="form-error" style={{marginTop:12}}>⚠ {err}</div>}
+
+              <div className="ait-actions">
+                <button type="button" className="btn ait-generate" onClick={runGenerate} disabled={!materials.length || reading}>✨ AI ТЕСТ ҮҮСГЭХ</button>
+                <button type="button" className="btn btn-outline ait-act-btn" onClick={onBack}>← Буцах</button>
+                <button type="button" className="btn btn-outline ait-act-btn" onClick={onManual}>✏ Гараар үүсгэх</button>
+              </div>
+            </div>
           </div>
 
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label">2. Асуултын тоо</label>
-              <input className="form-input" type="number" min="1" max="50" value={count}
-                onChange={(e) => setCount(Math.max(1, Math.min(50, Math.round(+e.target.value || 1))))} />
+          <div className="ait-card">
+            <div className="ait-card-head">
+              <span>💬 AI Туслах · Чат</span>
+              <span className="ait-chat-head">
+                <span className="ait-dot" title="Бэлэн" />
+                <button type="button" className="ait-collapse" onClick={() => setChatOpen((v) => !v)} title={chatOpen ? 'Хураах' : 'Нээх'}>{chatOpen ? '⌃' : '⌄'}</button>
+              </span>
             </div>
-            <div className="form-group">
-              <label className="form-label">Асуултын төрөл</label>
-              <select className="form-select" value={qtype} onChange={(e) => setQtype(e.target.value)}>
-                <option value="mix">Холимог (сонголттой + үнэн/худал + нөхөх)</option>
-                <option value="mcq">Зөвхөн сонголттой (A–D)</option>
-                <option value="tf">Зөвхөн үнэн / худал</option>
-                <option value="blank">Зөвхөн нөхөх (бичих)</option>
-              </select>
-            </div>
-          </div>
-          <div className="form-group">
-            <label className="form-label">3. Тестийн чанар (1–10): <b style={{color:'var(--violet)'}}>{level}</b></label>
-            <input type="range" min="1" max="10" step="1" value={level} onChange={(e) => setLevel(+e.target.value)} style={{width:'100%'}} />
-            <div className="form-hint">{level} — {aiTestLevelDesc(level)}. 1 = маш хялбар (текстээс шууд), 10 = маш хүнд (олон хуудасны мэдээллийг нэгтгэж бодох).</div>
-          </div>
-
-          {err && <div className="form-error">⚠ {err}</div>}
-          <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:10,marginBottom:18}}>
-            <button className="btn btn-outline" onClick={onBack}>← Буцах</button>
-            <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
-              <button className="btn btn-outline" onClick={onManual}>✏ Гараар</button>
-              <button className="btn btn-violet" onClick={runGenerate} disabled={!materials.length || reading}>✨ Тест үүсгэх</button>
-            </div>
-          </div>
-
-          <div style={{borderTop:'1px dashed var(--border)',paddingTop:14}}>
-            <div className="form-label">💬 AI-тай чат</div>
-            <div className="form-hint" style={{marginBottom:8}}>Жишээ: «1–5-р хуудаснаас 10 хялбар асуулт», «зөвхөн тооцооны бодлого оруул», «зөв хариултыг B болго». AI-ийн буцаасан асуултыг «⬇ Асуултуудыг авах» товчоор засварлах форм руу авна.</div>
-            <div style={{maxHeight:320,overflowY:'auto',display:'flex',flexDirection:'column',gap:8,padding:'4px 2px',marginBottom:10}}>
-              {chat.map((m, i) => (
-                <div key={i} style={{alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth:'92%', background: m.role === 'user' ? 'var(--violet)' : 'var(--surface2)', color: m.role === 'user' ? '#fff' : 'inherit', padding:'8px 12px', borderRadius:12, fontSize:'0.86rem', whiteSpace:'pre-wrap', wordBreak:'break-word'}}>
-                  {m.role === 'assistant' && m.quiz && (
-                    <div style={{marginBottom:6}}>
-                      <button type="button" className="btn btn-violet btn-sm" onClick={() => takeQuiz(m.quiz)}>⬇ Асуултуудыг авах ({m.quiz.questions.length})</button>
+            {chatOpen && (
+              <div className="ait-card-body ait-chat-body">
+                <div className="ait-chips" style={{marginBottom:12}}>
+                  {AI_TEST_QUICK.map((q) => (
+                    <button key={q.label} type="button" className="ait-chip" disabled={chatBusy}
+                      onClick={() => { setChatOpen(true); sendChatText(q.text); }}>{q.label}</button>
+                  ))}
+                </div>
+                <div className="ait-msgs">
+                  {chat.map((m, i) => (
+                    <div key={i} className={'ait-msg' + (m.role === 'user' ? ' user' : '')}>
+                      {m.role === 'assistant' && <div className="ait-avatar">🧑‍🏫</div>}
+                      <div className="ait-bubble">
+                        {m.role === 'assistant' && m.quiz && (
+                          <div style={{marginBottom:6}}>
+                            <button type="button" className="btn btn-violet btn-sm" onClick={() => takeQuiz(m.quiz)}>⬇ Асуултуудыг авах ({m.quiz.questions.length})</button>
+                          </div>
+                        )}
+                        {String(m.content || '').replace(/```(?:json)?[\s\S]*?```/gi, '📋 (асуултууд JSON-оор бэлэн)')}
+                      </div>
+                    </div>
+                  ))}
+                  {chatBusy && (
+                    <div className="ait-msg">
+                      <div className="ait-avatar">🧑‍🏫</div>
+                      <div className="ait-bubble" style={{color:'var(--text2)'}}>⏳ AI бодож байна... {status}</div>
                     </div>
                   )}
-                  {String(m.content || '').replace(/```(?:json)?[\s\S]*?```/gi, '📋 (асуултууд JSON-оор бэлэн)')}
                 </div>
-              ))}
-              {chatBusy && <div style={{alignSelf:'flex-start',fontSize:'0.84rem',color:'var(--text2)'}}>⏳ AI бодож байна... {status}</div>}
-            </div>
-            <div style={{display:'flex',gap:8}}>
-              <input className="form-input" style={{flex:1,minWidth:0}} placeholder="AI-д бичих... (жишээ: 3-р бүлгээс 5 хялбар асуулт)"
-                value={chatMsg} onChange={(e) => setChatMsg(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } }} />
-              <button className="btn btn-violet" onClick={sendChat} disabled={!chatMsg.trim() || chatBusy}>{chatBusy ? '⏳' : 'Илгээх'}</button>
-            </div>
+                <div className="ait-chat-input">
+                  <input className="form-input" style={{flex:1,minWidth:0}} placeholder="AI-д бичих... (жишээ: 3-р бүлгээс 5 хялбар асуулт)"
+                    value={chatMsg} onChange={(e) => setChatMsg(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } }} />
+                  <button type="button" className="ait-send" onClick={sendChat} disabled={!chatMsg.trim() || chatBusy}>{chatBusy ? '⏳' : '➤ Илгээх'}</button>
+                </div>
+              </div>
+            )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
