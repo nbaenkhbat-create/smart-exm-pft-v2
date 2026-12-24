@@ -26,7 +26,7 @@
   window.SE_API = function (p) { return window.SE_APP_BASE + String(p || '').replace(/^\/+/, ''); };
 })();
 </script>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://*.firebasedatabase.app https://*.firebaseio.com https://unpkg.com https://cdnjs.cloudflare.com https://www.gstatic.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebaseio.com wss://*.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.googleapis.com https://*.cloudfunctions.net https://api.groq.com https://formsubmit.co; frame-src https://*.firebasedatabase.app https://*.firebaseio.com https://*.firebaseapp.com; frame-ancestors 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://*.firebasedatabase.app https://*.firebaseio.com https://unpkg.com https://cdnjs.cloudflare.com https://www.gstatic.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebaseio.com wss://*.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.googleapis.com https://*.cloudfunctions.net https://formsubmit.co; frame-src https://*.firebasedatabase.app https://*.firebaseio.com https://*.firebaseapp.com; frame-ancestors 'none'; base-uri 'self'">
 <title>SmartEXAM — Ухаалаг Шалгалтын Систем</title>
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com">
@@ -3988,6 +3988,7 @@ function PdfImportStep({ onParsed, onManual, onBack, variantCount, onVariantCoun
       if (!qs.length) throw new Error('Зургаас асуулт уншигдсангүй. Тод, бүтэн хуудас зургаар оруулна уу.');
       const notes = [qs.length + ' асуулт орж ирлээ'];
       if (quiz.verifyFixed) notes.push(quiz.verifyFixed + ' үг/тоог зурагтай тулгаж зассан');
+      if (quiz.verifyConflicts) notes.push(quiz.verifyConflicts + ' хариулт зөрчилтэй — «⚠ Хянах» гэж тэмдэглэсэн');
       if (quiz.figuresAttached) notes.push(quiz.figuresAttached + ' асуултад зураг хавсаргалаа');
       setStatus(notes.join(' · '));
       onParsed(qs);
@@ -4003,8 +4004,14 @@ function PdfImportStep({ onParsed, onManual, onBack, variantCount, onVariantCoun
     setParsing(true); setErr(''); setStatus('PDF уншиж байна...');
     let txt = '';
     try {
-      txt = await extractPdfText(file, (p, n) => setStatus('Хуудас ' + p + ' / ' + n + ' задалж байна...'));
+      txt = await scanServerExtract(file);
+      if (txt) setStatus('PDF текст серверээс уншигдлаа...');
     } catch (_) { txt = ''; }
+    if (!String(txt || '').trim()) {
+      try {
+        txt = await extractPdfText(file, (p, n) => setStatus('Хуудас ' + p + ' / ' + n + ' задалж байна...'));
+      } catch (_) { txt = ''; }
+    }
     if (!String(txt || '').trim()) {
       // Текстгүй (скан) PDF: хуудсыг зураг болгож AI-аар уншина
       try {
@@ -4042,7 +4049,7 @@ function PdfImportStep({ onParsed, onManual, onBack, variantCount, onVariantCoun
       if (/\.doc$/.test(name)) { setErr('Хуучин .doc дэмжигдэхгүй. Word дээр «Save as .docx» хийгээд оруулна уу.'); continue; }
       if (/\.docx$/.test(name)) {
         setParsing(true); setStatus('Word файл уншиж байна...');
-        try { await runAi([], await scanDocxToText(f)); }
+        try { await runAi([], (await scanServerExtract(f)) || await scanDocxToText(f)); }
         catch (e) { setParsing(false); setErr('Алдаа: ' + (e?.message || 'Word')); }
         continue;
       }
@@ -4150,7 +4157,7 @@ function importQuizFromFileText(name, text) {
   return { title: '', questions: [] };
 }
 
-const SCAN_GROQ_KEY = (() => { const _p = [[43,11],[171,119,23,246,75,81,190,184,112],[41,223,116,70,182,227,41,105,101],[116,113,224,204,64,23,6,178,81],[155,243,85,31,29,166,112,33,195],[113,18,10,196,102,7,243,97,81],[52,128,76,57,245,123,112,165,205]], _s = [83,243,39,102,167,13,19,211,138,25,94]; return _p.slice().reverse().reduce((a, c) => a.concat(c), []).map((v, i) => String.fromCharCode(v ^ _s[i % _s.length])).join(''); })();
+// API ключүүд frontend-д БАЙХГҮЙ: бүх LLM дуудлага серверийн /api/ai/chat-аар дамжина.
 const SCAN_GROQ_MODEL = 'qwen/qwen3.8-27b';
 
 const scanReadFile = (file) => new Promise((resolve, reject) => {
@@ -4334,6 +4341,22 @@ const scanDocxToText = async (file) => {
   return t;
 };
 
+// Сервер дээр дижитал текст урьдчилан гаргах (DOCX / текстэн PDF). Сервер байхгүй бол '' буцаана.
+const scanServerExtract = async (file) => {
+  try {
+    if (!file || file.size > 20e6) return '';
+    const dataUrl = await scanReadFile(file);
+    const res = await fetch('/api/ai/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: file.name || '', data: dataUrl })
+    });
+    if (!res.ok) return '';
+    const j = await res.json();
+    return (j && j.ok && j.text) ? String(j.text) : '';
+  } catch (_) { return ''; }
+};
+
 const scanExtractJson = (text) => {
   if (!text) return null;
   let s = String(text).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```json/gi, '```').trim();
@@ -4378,6 +4401,7 @@ const scanMapQuiz = (raw, passageOverride) => {
       id: out.length + 1, text: (text || 'Холбох').slice(0, 2000), type, topic: (/^[IVX]+\./.test(String(q.topic || '').trim()) ? '\u00a7' : '') + String(q.topic || '').slice(0, 118),
       imageUrl: '', sourceText: String(q.sourceText || q.context || '').slice(0, 4000), audioUrl: '', unit: '',
       left: [], options: [], answer: null, numericAnswer: null,
+      needs_review: !!q.needs_review, answerConflict: q.answerConflict || null,
       _n: (q.n != null && isFinite(+q.n)) ? +q.n : null
     };
     if (type === 'match') {
@@ -4488,8 +4512,9 @@ const SCAN_PROMPT = [
 ].join('\n');
 
 const SCAN_VERIFY_PROMPT = 'You are a strict proofreader of OCR output for a Mongolian (Cyrillic) exam paper. The attached photo is the original page. Below are DRAFT lines read from it, each starting with an [id].\n' +
-  'Compare EVERY draft line with the photo, letter by letter and digit by digit. Return ONLY a JSON object {"fixes":[{"id":"","old":"","new":""}]} listing the places where the draft differs from what is printed. If nothing differs return {"fixes":[]}.\n' +
+  'Compare EVERY draft line with the photo, letter by letter and digit by digit. Return ONLY a JSON object {"fixes":[{"id":"","old":"","new":""}],"answerFixes":[]} listing the places where the draft differs from what is printed. If nothing differs return {"fixes":[],"answerFixes":[]}.\n' +
   'RULES: (1) "id" = the [id] of the line. (2) "old" = an EXACT copy of the wrong word or short phrase (1 to 4 words) as written in the draft line; "new" = the same word or phrase exactly as printed in the photo. (3) CHECK 1, letters: Ө/О, Ү/У, Н/И, Ш/Щ, Э/Е, Л/Д, З/3, Ъ/Ь, missing or swapped letters, stray spaces inside a word, words that do not exist in Mongolian. (4) CHECK 2, numbers: every digit, subscript (q_1), power (r^2, 10^{-3}), decimal separator, minus sign, fraction notation FRAC{num}{den} (keep that notation, never rewrite it as a/b) and unit; small digits are the most common mistake. (5) Change a word ONLY when the photo clearly shows a different spelling. If the draft already matches the photo keep it, even when the word is rare, technical or unusual. Never autocorrect toward a more common word, never rephrase, never translate, never add or remove sentences. "төлөв/төлвөөс/төлөвт" must stay exactly as printed. (6) Do not report differences in option letters, numbering or punctuation only.\n' +
+  'ANSWER CHECK: if the photo clearly prints an answer key and it DISAGREES with the draft answer of a question, do not put it in "fixes". Add one entry to "answerFixes": {"id":"<question index starting at 0>","answer":"<printed answer>"}. If there is no printed answer key return "answerFixes":[].\n' +
   'JSON only.\n\nDRAFT LINES:\n';
 
 // ===== Groq дуудлага: дараалалтай (нэг зэрэг нэг л хүсэлт) + 429 үед автоматаар хүлээгээд дахин оролдоно =====
@@ -4513,80 +4538,57 @@ const scanParseWait = (msg, hdr) => {
   return ms;
 };
 
-function scanCallGroq(model, content, useJsonMode, temperature, noInstruct, maxTokens) {
-  const run = () => scanCallGroqCore(model, content, useJsonMode, temperature, noInstruct, maxTokens);
+const SCAN_AI_ENDPOINT = '/api/ai/chat';
+
+function scanCallGroq(model, content, useJsonMode, temperature, noInstruct, maxTokens, task) {
+  const run = () => scanCallGroqCore(content, useJsonMode, temperature, noInstruct, maxTokens, task);
   const p = scanGroqChain.then(run, run);
   scanGroqChain = p.catch(() => {});
   return p;
 }
 
-async function scanCallGroqCore(model, content, useJsonMode, temperature, noInstruct, maxTok) {
-  let maxTokens = maxTok || 6000;
-  let instruct = !noInstruct;
-  let tries429 = 0;
-  for (;;) {
-    // Qwen 3.8 анхдагчаар thinking горимд ажилладаг ба тэнд temperature 0–0.1 нь үсэг гажуулж, давтдаг.
-    // OCR-д: instruct горим (reasoning_effort:'none') + дунд зэргийн temperature, top_p.
-    const payload = { model, temperature: temperature == null ? 0.1 : temperature, top_p: 0.9, max_completion_tokens: maxTokens, messages: [{ role: 'user', content }] };
-    if (instruct) payload.reasoning_effort = 'none';
-    if (useJsonMode) payload.response_format = { type: 'json_object' };
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
-    let res, body;
-    try {
-      res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + SCAN_GROQ_KEY },
-        body: JSON.stringify(payload),
-        signal: ctrl.signal
-      });
-      body = await res.text();
-    } finally { clearTimeout(timer); }
-    let parsed = null;
-    try { parsed = JSON.parse(body); } catch { parsed = null; }
-    if (res.ok) return parsed;
-
-    const errMsg = (parsed && parsed.error && parsed.error.message) || ('Groq алдаа ' + res.status);
-    // reasoning_effort дэмжигдэхгүй бол түүнгүйгээр дахин оролдоно
-    if (res.status === 400 && instruct && /reasoning/i.test(errMsg)) { instruct = false; continue; }
-
-    if (res.status === 429 || res.status === 413) {
-      // "Limit 8000, Used 3000, Requested 9500" -> нэг хүсэлт өөрөө минутын хязгаараас том бол гаралтын уртыг багасгана
-      const lm = /Limit\s+(\d+)(?:,\s*Used\s+\d+)?,\s*Requested\s+(\d+)/i.exec(errMsg);
-      if (lm) {
-        const lim = +lm[1], req = +lm[2];
-        if (req > lim) {
-          const room = lim - (req - maxTokens) - 200;
-          if (room >= 1200 && room < maxTokens) { maxTokens = room; continue; }
-          // оруулсан зураг/текст өөрөө минутын хязгаараас том: хүлээгээд нэмэргүй -> дээд түвшин жижигрүүлнэ
-          const e = new Error(errMsg); e.status = res.status; e.tooLarge = true; throw e;
-        }
-      } else if (res.status === 413) {
-        const e = new Error(errMsg); e.status = 413; e.tooLarge = true; throw e;
-      }
-      if (/per day|\bTPD\b|\bRPD\b/i.test(errMsg)) {
-        const e = new Error('Groq өдрийн хязгаар дууссан байна. Хэсэг хугацааны дараа (эсвэл маргааш) дахин оролдоно уу, эсвэл Groq account-аа Developer plan руу шилжүүлнэ үү.');
-        e.status = 429; throw e;
-      }
-      if (res.status === 429 && tries429 < 5) {
-        let wait = scanParseWait(errMsg, res.headers && res.headers.get && res.headers.get('retry-after'));
-        if (!wait) wait = 8000 * (tries429 + 1);
-        wait = Math.max(2500, wait + 600);
-        if (wait > 75000) {
-          const e = new Error('Groq хязгаарт хүрлээ (429). ' + Math.ceil(wait / 1000) + ' секунд хүлээх шаардлагатай байна. Түр хүлээгээд дахин оролдоно уу.');
-          e.status = 429; throw e;
-        }
-        tries429++;
-        if (scanWaitNote) { try { scanWaitNote('Groq хязгаар: ' + Math.ceil(wait / 1000) + ' сек хүлээж байна (' + tries429 + '/5)...'); } catch (_) {} }
-        console.warn('Groq 429, waiting ' + wait + 'ms', errMsg);
-        await scanSleep(wait);
-        continue;
-      }
+// Серверийн AI прокси руу дуудна. Сервер Groq (primary) → NVIDIA NIM (fallback) чиглүүлж,
+// 429/Retry-After/сүлжээний алдааг өөрөө зохицуулна. Ключ frontend-д хэзээ ч ирэхгүй.
+async function scanCallGroqCore(content, useJsonMode, temperature, noInstruct, maxTok, task) {
+  const payload = {
+    model: SCAN_GROQ_MODEL,
+    messages: [{ role: 'user', content }],
+    useJsonMode: !!useJsonMode,
+    temperature: temperature == null ? 0.1 : temperature,
+    noInstruct: !!noInstruct,
+    maxTokens: maxTok || 6000,
+    task: task || 'ocr'
+  };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 360000);
+  let res = null, text = '';
+  try {
+    res = await fetch(SCAN_AI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal
+    });
+    text = await res.text();
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      const err = new Error('AI хариу өгсөнгүй (хугацаа хэтэрлээ). Дахин оролдоно уу.');
+      err.name = 'AbortError'; throw err;
     }
-    const err = new Error(errMsg);
-    err.status = res.status;
-    throw err;
-  }
+    const err = new Error('AI үйлчилгээнд холбогдож чадсангүй. Сүлжээг шалгаад дахин оролдоно уу.');
+    err.status = 0; throw err;
+  } finally { clearTimeout(timer); }
+  let data = null;
+  try { data = JSON.parse(text); } catch (_) { data = null; }
+  if (res.ok && data && data.choices) return data;
+  const info = (data && data.error) || {};
+  const code = info.code || (data && data.code) || '';
+  const err = new Error((info && info.message) || 'AI үйлчилгээ хариу өгсөнгүй. Дахин оролдоно уу.');
+  err.status = res.status;
+  err.code = code;
+  if (res.status === 413 || /TOO_LARGE/.test(code)) { err.status = 413; err.tooLarge = true; }
+  if (res.status === 429) err.status = 429;
+  throw err;
 }
 
 // Зургийн (0..1000) хүрээгээр эх зургаас зураг таслана.
@@ -4850,7 +4852,15 @@ const scanAttachFigures = async (mapped, figures, images, onStatus) => {
       if (!url) continue;
       nums.forEach((n) => {
         const qi = (mapped.nums || []).indexOf(n);
-        if (qi >= 0 && mapped.questions[qi] && !mapped.questions[qi].imageUrl) { mapped.questions[qi].imageUrl = url; attached++; }
+        if (qi >= 0 && mapped.questions[qi] && !mapped.questions[qi].imageUrl) {
+          mapped.questions[qi].imageUrl = url; attached++;
+          // Хүрээний координатыг (0..1000) баримтжуулж, багш урьдчилан харах хэсэгт гараар засна
+          let boxN = null;
+          if (G && info && info.W && info.H) boxN = [G.x0 / info.W * 1000, G.y0 / info.H * 1000, G.x1 / info.W * 1000, G.y1 / info.H * 1000].map((v) => Math.round(Math.max(0, Math.min(1000, v))));
+          else if (Array.isArray(f.box) && f.box.length === 4) { let bb = f.box.map(Number); if (bb.every((v) => isFinite(v))) { if (Math.max.apply(null, bb) <= 1.5) bb = bb.map((v) => v * 1000); boxN = bb.map((v) => Math.round(Math.max(0, Math.min(1000, v)))); } }
+          mapped.questions[qi].imageBox = boxN;
+          mapped.questions[qi].imagePage = idx + 1;
+        }
       });
     }
   }
@@ -4997,16 +5007,16 @@ async function scanOcrCall(content) {
     } catch (e) {
       lastErr = e;
       console.warn('Groq scan', jsonMode ? 'json' : 'plain', e.message);
-      if (e.name === 'AbortError') { lastErr = new Error('Groq хариу өгсөнгүй (хугацаа хэтэрлээ). Дахин оролдоно уу.'); break; }
-      if (e.status === 401 || e.status === 403) throw new Error('Groq API key буруу эсвэл хаагдсан байна (' + e.status + ').');
+      if (e.name === 'AbortError') { lastErr = new Error('AI хариу өгсөнгүй (хугацаа хэтэрлээ). Дахин оролдоно уу.'); break; }
+      if (e.status === 401 || e.status === 403) throw new Error('AI үйлчилгээний тохиргоо буруу байна. Серверийн тохиргоог шалгана уу.');
       if (e.status === 429 || e.status === 413) throw e;
     }
   }
-  if (!parsed) throw (lastErr || new Error('Groq-тэй холбогдож чадсангүй'));
+  if (!parsed) throw (lastErr || new Error('AI-тай холбогдож чадсангүй'));
   const ch = parsed.choices && parsed.choices[0];
   const txt = ch && ch.message ? ch.message.content : '';
   const quiz = scanExtractJson(typeof txt === 'string' ? txt : JSON.stringify(txt || ''));
-  if (!quiz) throw new Error(ch && ch.finish_reason === 'length' ? 'Groq хариу хэт урт болж таслагдлаа. Хуудсыг хоёр хэсэг болгон зураглаж оролдоно уу.' : 'Groq хариуг уншиж чадсангүй. Дахин оролдоно уу.');
+  if (!quiz) throw new Error(ch && ch.finish_reason === 'length' ? 'AI хариу хэт урт болж таслагдлаа. Хуудсыг хоёр хэсэг болгон зураглаж оролдоно уу.' : 'AI хариуг уншиж чадсангүй. Дахин оролдоно уу.');
   return { quiz, usedJson };
 }
 
@@ -5018,7 +5028,7 @@ async function scanReadPart(part) {
     return { quiz: r.quiz, usedJson: r.usedJson, img };
   } catch (e) {
     if (!(e && e.tooLarge)) throw e;
-    if (!img) throw new Error('Текст Groq-ийн минутын token хязгаарт багтсангүй. Файлыг богино хэсгээр нь хувааж оруулна уу.');
+    if (!img) throw new Error('Текст AI-ийн минутын token хязгаарт багтсангүй. Файлыг богино хэсгээр нь хувааж оруулна уу.');
     for (const k of [0.72, 0.55]) {
       img = await scanDownscale(img, k);
       try {
@@ -5026,7 +5036,7 @@ async function scanReadPart(part) {
         return { quiz: r.quiz, usedJson: r.usedJson, img };
       } catch (e2) { if (!(e2 && e2.tooLarge)) throw e2; }
     }
-    throw new Error('Зураг Groq-ийн минутын token хязгаарт багтсангүй. Нэг зурагт цөөн асуулт багтаан авах эсвэл Groq plan-аа ахиулна уу.');
+    throw new Error('Зураг AI-ийн минутын token хязгаарт багтсангүй. Нэг зурагт цөөн асуулт багтаан авах эсвэл жижигрүүлж оруулна уу.');
   }
 }
 
@@ -5085,6 +5095,26 @@ const scanFieldSet = (quiz, id, val) => {
   if (typeof q[k][j] === 'string') q[k][j] = val; else q[k][j] = Object.assign({}, q[k][j], { text: val });
 };
 
+// Хариулт зөрчсөн бол чимээгүй дарж бичихгүй — багшид needs_review гэж тэмдэглэнэ.
+const scanFlagAnswerConflicts = (quiz, list) => {
+  let n = 0;
+  (Array.isArray(list) ? list : []).slice(0, 200).forEach((f) => {
+    if (!f) return;
+    const qi = parseInt(f.id, 10);
+    if (!isFinite(qi)) return;
+    const q = (quiz.questions || [])[qi];
+    if (!q) return;
+    const cur = q.answer == null ? '' : String(q.answer).replace(/\s+/g, ' ').trim();
+    const sug = String(f.answer == null ? '' : f.answer).replace(/\s+/g, ' ').trim();
+    if (!cur || !sug || cur === sug) return;
+    if (q.answerConflict && q.answerConflict.suggested === sug) return;
+    q.needs_review = true;
+    q.answerConflict = { extracted: cur, suggested: sug.slice(0, 200) };
+    n++;
+  });
+  return n;
+};
+
 // Загварын санал болгосон засварыг шалгаад хэрэглэнэ. Хэт том өөрчлөлт, зохиомол засварыг хаяна.
 const scanApplyFixes = (quiz, fixes, ids) => {
   let n = 0;
@@ -5102,14 +5132,14 @@ const scanApplyFixes = (quiz, fixes, ids) => {
 };
 
 async function scanVerifyPage(quiz, img) {
-  const out = { quiz, fixed: 0, ok: false };
+  const out = { quiz, fixed: 0, conflicts: 0, ok: false };
   try {
     if (!img || !quiz || !Array.isArray(quiz.questions) || !quiz.questions.length) { out.ok = true; return out; }
     const idx = scanVerifyIndex(quiz);
     const content = [{ type: 'text', text: SCAN_VERIFY_PROMPT + idx.text.slice(0, 24000) }, { type: 'image_url', image_url: { url: img } }];
     let res = null;
     for (const jsonMode of [true, false]) {
-      try { res = await scanCallGroq(SCAN_GROQ_MODEL, content, jsonMode, 0.1, false, 1800); break; }
+      try { res = await scanCallGroq(SCAN_GROQ_MODEL, content, jsonMode, 0.1, false, 1800, 'verify'); break; }
       catch (e) { if (e && (e.status === 429 || e.status === 413 || e.status === 401 || e.status === 403 || e.name === 'AbortError')) throw e; }
     }
     if (!res) return out;
@@ -5117,6 +5147,7 @@ async function scanVerifyPage(quiz, img) {
     const j = scanExtractJson(typeof txt === 'string' ? txt : JSON.stringify(txt || ''));
     if (!j) return out;
     out.fixed = scanApplyFixes(quiz, j.fixes, idx.ids);
+    out.conflicts = scanFlagAnswerConflicts(quiz, j.answerFixes);
     out.ok = true;
   } catch (e) { console.warn('scan verify skipped', e && e.message); }
   return out;
@@ -5147,14 +5178,14 @@ async function scanGroqVisionQuizInner(dataUrls, onStatus, passageOverride, extr
     parts = scanSplitText(extraText);
   }
   const results = [];
-  let verifyFixed = 0, verifySkipped = 0;
+  let verifyFixed = 0, verifySkipped = 0, verifyConflicts = 0;
   for (let i = 0; i < parts.length; i++) {
     st(parts.length > 1 ? 'Хуудас ' + (i + 1) + ' / ' + parts.length + ' уншиж байна...' : (parts[i].img ? 'Зургийг уншиж байна...' : 'Файлыг уншиж байна...'));
     const r = await scanReadPart(parts[i]);
     if (opts.verify !== false && r.img) {
       st(parts.length > 1 ? 'Хуудас ' + (i + 1) + ' / ' + parts.length + ': үг үсэг, тоог нягталж байна...' : 'Үг үсэг, тоог нягталж байна...');
       const v = await scanVerifyPage(r.quiz, r.img);
-      r.quiz = v.quiz; verifyFixed += v.fixed; if (!v.ok) verifySkipped++;
+      r.quiz = v.quiz; verifyFixed += v.fixed; verifyConflicts += (v.conflicts || 0); if (!v.ok) verifySkipped++;
     }
     results.push(r.quiz);
   }
@@ -5165,7 +5196,7 @@ async function scanGroqVisionQuizInner(dataUrls, onStatus, passageOverride, extr
   const mapped = scanMapQuiz(merged, passageOverride);
   if (!mapped.questions.length) throw new Error('Зургаас асуулт уншигдсангүй. Тод, бүтэн хуудас зургаарай.');
   mapped.spellFixed = fixed;
-  mapped.verifyFixed = verifyFixed; mapped.verifySkipped = verifySkipped;
+  mapped.verifyFixed = verifyFixed; mapped.verifySkipped = verifySkipped; mapped.verifyConflicts = verifyConflicts;
   if (images.length) {
     try {
       st('Зураг, схемийг таслаж байна...');
@@ -5520,9 +5551,29 @@ function MatchReview({ q, ua }) {
 }
 
 // Асуултын зургийг багш гараар тайрах (AI-ийн таслалт буруу байвал засна)
-function ImageCropModal({ src, onApply, onClose }) {
+const scanBoxToSel = (box) => {
+  if (!Array.isArray(box) || box.length !== 4) return null;
+  let b = box.map(Number);
+  if (b.some((v) => !isFinite(v))) return null;
+  if (Math.max.apply(null, b) <= 1.5) b = b.map((v) => v * 1000);
+  const x0 = Math.max(0, Math.min(1000, Math.min(b[0], b[2]))) / 1000;
+  const y0 = Math.max(0, Math.min(1000, Math.min(b[1], b[3]))) / 1000;
+  const x1 = Math.max(0, Math.min(1000, Math.max(b[0], b[2]))) / 1000;
+  const y1 = Math.max(0, Math.min(1000, Math.max(b[1], b[3]))) / 1000;
+  if (x1 - x0 < 0.02 || y1 - y0 < 0.02) return null;
+  return { x0, y0, x1, y1 };
+};
+function ImageCropModal({ src, box, onApply, onClose }) {
   const imgRef = useRef(null);
-  const [sel, setSel] = useState(null);       // {x0,y0,x1,y1} 0..1 (зургийн харьцаа)
+  const [sel, setSel] = useState(() => scanBoxToSel(box));       // {x0,y0,x1,y1} 0..1 (зургийн харьцаа)
+  const setCoord = (k, v) => {
+    let n = Number(v); if (!isFinite(n)) return; n = Math.max(0, Math.min(1000, n));
+    setSel((cur) => {
+      const c = cur || { x0: 0, y0: 0, x1: 1, y1: 1 };
+      const nx = Object.assign({}, c, { [k]: n / 1000 });
+      return { x0: Math.min(nx.x0, nx.x1), y0: Math.min(nx.y0, nx.y1), x1: Math.max(nx.x0, nx.x1), y1: Math.max(nx.y0, nx.y1) };
+    });
+  };
   const [drag, setDrag] = useState(null);
   const getPt = (e) => {
     const r = imgRef.current.getBoundingClientRect();
@@ -5567,6 +5618,16 @@ function ImageCropModal({ src, onApply, onClose }) {
             <div style={{position:'absolute',left:(sel.x0 * 100) + '%',top:(sel.y0 * 100) + '%',width:((sel.x1 - sel.x0) * 100) + '%',height:((sel.y1 - sel.y0) * 100) + '%',
               border:'2px dashed #7c3aed',background:'rgba(124,58,237,0.15)',boxShadow:'0 0 0 9999px rgba(0,0,0,0.45)',pointerEvents:'none'}} />
           )}
+        </div>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginTop:8,fontSize:'0.78rem',color:'var(--text2)'}}>
+          <span>Хүрээ (0–1000):</span>
+          {['x0','y0','x1','y1'].map((k) => (
+            <label key={k} style={{display:'flex',gap:4,alignItems:'center'}}>
+              {k}
+              <input type="number" min="0" max="1000" className="form-input" style={{width:70,padding:'4px 6px',fontSize:'0.78rem'}}
+                value={sel ? Math.round(sel[k] * 1000) : 0} onChange={(e) => setCoord(k, e.target.value)} />
+            </label>
+          ))}
         </div>
         <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:10,flexWrap:'wrap'}}>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setSel(null)} disabled={!sel}>Сонголт арилгах</button>
@@ -5780,7 +5841,7 @@ function QuestionEditor({ questions, onChange, defaultType = 'mcq', subjectFeatu
         );
       })()}
       {cropIdx != null && questions[cropIdx] && questions[cropIdx].imageUrl && (
-        <ImageCropModal src={questions[cropIdx].imageUrl}
+        <ImageCropModal src={questions[cropIdx].imageUrl} box={questions[cropIdx].imageBox}
           onApply={(url) => { setQ(cropIdx, 'imageUrl', url); setCropIdx(null); }}
           onClose={() => setCropIdx(null)} />
       )}
@@ -5799,6 +5860,11 @@ function QuestionEditor({ questions, onChange, defaultType = 'mcq', subjectFeatu
           <div className="question-item" key={qi} style={{marginBottom:16}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:8,gap:8,flexWrap:'wrap'}}>
               <span className="q-num">#{q.id}</span>
+              {q.needs_review && (
+                <span className="form-hint" style={{flex:'1',color:'#b45309',fontWeight:600}}>
+                  ⚠ Хянах: хариулт зөрчилтэй{q.answerConflict ? ' (одоо: ' + q.answerConflict.extracted + ' · санал: ' + (q.answerConflict.suggested || '') + ')' : ''}
+                </span>
+              )}
               <select className="form-select" style={{width:'auto',padding:'4px 10px',fontSize:'0.8rem'}}
                 value={type} onChange={e => changeType(qi, e.target.value)}>
                 <option value="mcq">Сонгох (A–D)</option>

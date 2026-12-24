@@ -2,8 +2,8 @@
 (function (global) {
   'use strict';
 
-  var GROQ_API_KEY = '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';
-  var GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+  // No API key in the browser: all LLM calls go through the server proxy.
+  var AI_URL = '/api/ai/chat';
   var GROQ_MODEL = 'qwen/qwen3.8-27b';
 
   var OMR = {
@@ -375,7 +375,7 @@
     onStatus = onStatus || function () {};
     var images = (dataUrls || []).slice(0, 3);
     if (!images.length) return Promise.reject(new Error('Зураг алга'));
-    onStatus('Зургийг Groq руу илгээж байна...');
+    onStatus('Зургийг AI руу илгээж байна...');
     var content = [
       {
         type: 'text',
@@ -387,17 +387,15 @@
     images.forEach(function (u) {
       content.push({ type: 'image_url', image_url: { url: u } });
     });
-    return fetch(GROQ_URL, {
+    return fetch(AI_URL, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + GROQ_API_KEY
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: GROQ_MODEL,
+        useJsonMode: true,
         temperature: 0.1,
-        max_completion_tokens: 8192,
-        response_format: { type: 'json_object' },
+        maxTokens: 8192,
+        task: 'ocr',
         messages: [{ role: 'user', content: content }]
       })
     }).then(function (res) {
@@ -405,7 +403,7 @@
         var parsed = null;
         try { parsed = JSON.parse(body); } catch (e) { parsed = null; }
         if (!res.ok) {
-          var msg = (parsed && parsed.error && parsed.error.message) || ('Groq алдаа ' + res.status);
+          var msg = (parsed && parsed.error && parsed.error.message) || ('AI алдаа ' + res.status);
           throw new Error(msg);
         }
         onStatus('Асуултуудыг эмхэлж байна...');

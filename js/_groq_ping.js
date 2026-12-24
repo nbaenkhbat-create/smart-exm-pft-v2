@@ -1,4 +1,6 @@
-const key = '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';
+// Dev helper only. The key is NOT stored here: set SCAN_GROQ_KEY in .env / environment.
+const key = (typeof process !== 'undefined' && process.env && process.env.SCAN_GROQ_KEY) || '';
+if (!key) { console.log('SCAN_GROQ_KEY is not set'); process.exit(1); }
 async function ping(model) {
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',

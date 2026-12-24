@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 const { URL } = require('url');
+const aiProxy = require('./ai-proxy');
 
 const ROOT = __dirname;
 const DATA = path.join(ROOT, 'data');
@@ -144,13 +145,14 @@ function json(res, code, obj) {
   res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, maxBytes) {
+  const LIMIT = maxBytes || 2e6;
   return new Promise((resolve, reject) => {
     const chunks = [];
     let n = 0;
     req.on('data', (c) => {
       n += c.length;
-      if (n > 2e6) { req.destroy(); reject(new Error('too large')); return; }
+      if (n > LIMIT) { req.destroy(); reject(new Error('too large')); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -224,6 +226,35 @@ async function handleApi(req, res, url) {
   }
 
   const p = url.pathname;
+
+  /* ===== AI proxy: all LLM calls go through the server (keys are env vars only) ===== */
+  if (p === '/api/ai/health' && req.method === 'GET') {
+    return json(res, 200, aiProxy.health());
+  }
+  if (p === '/api/ai/chat' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req, 40 * 1024 * 1024); }
+    catch (_) { return json(res, 413, { error: { message: 'Хүсэлт хэт том байна. Хуудсыг жижигрүүлж оролдоно уу.', code: 'TOO_LARGE' }, code: 'TOO_LARGE' }); }
+    try {
+      const out = await aiProxy.chat(body);
+      return json(res, 200, out);
+    } catch (e) {
+      const code = (e && e.code) || 'AI_ERROR';
+      const meta = (e && e.meta) || {};
+      let st = (e && e.status) || 502;
+      let msg = (e && st && e.message) || 'AI үйлчилгээ хариу өгсөнгүй. Дахин оролдоно уу.';
+      if (/TOO_LARGE/.test(code)) { st = 413; msg = 'Зураг/текст хэт том байна. Хуудсыг жижигрүүлж оролдоно уу.'; }
+      return json(res, st, { error: { message: msg, code }, code, providerUsed: meta.providerUsed || null, fallbackTriggered: !!meta.fallbackTriggered });
+    }
+  }
+  if (p === '/api/ai/extract' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req, 30 * 1024 * 1024); }
+    catch (_) { return json(res, 413, { ok: false, error: 'too_large' }); }
+    try { return json(res, 200, aiProxy.extractText(body)); }
+    catch (_) { return json(res, 200, { ok: false, error: 'extract_failed' }); }
+  }
+
   if (p === '/api/health') {
     return json(res, 200, { ok: true, ips: lanIps(), port: PORT, time: new Date().toISOString() });
   }

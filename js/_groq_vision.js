@@ -1,12 +1,14 @@
+// Dev helper only. The key is NOT stored here: set SCAN_GROQ_KEY in .env / environment.
 const fs = require('fs');
-const key = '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';
+const key = process.env.SCAN_GROQ_KEY || '';
+if (!key) { console.error('SCAN_GROQ_KEY is not set'); process.exit(1); }
 const b64 = fs.readFileSync('c:/BUSINESS/smart exam v2/js/_sample_quiz.jpg').toString('base64');
 async function run() {
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'qwen/qwen3.8-27b',
+      model: process.env.SCAN_GROQ_MODEL || 'qwen/qwen3.8-27b',
       temperature: 0.1,
       max_completion_tokens: 1024,
       response_format: { type: 'json_object' },
