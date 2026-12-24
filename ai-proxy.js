@@ -3,6 +3,8 @@
  * SmartEXAM AI proxy — all LLM calls live here, keys stay in environment variables.
  * Primary: Groq OpenAI-compatible /chat/completions (SCAN_GROQ_KEY, SCAN_GROQ_MODEL).
  * Fallback: NVIDIA NIM (FALLBACK_NIM_KEY, FALLBACK_NIM_BASE_URL, FALLBACK_NIM_MODEL).
+ * AI test generation (task 'generate'): NVIDIA NIM with its own key (TESTGEN_NIM_KEY,
+ * TESTGEN_NIM_BASE_URL, TESTGEN_NIM_MODEL), then the normal Groq -> NIM chain as fallback.
  * Includes: import job queue (concurrency configurable), Retry-After handling,
  * exponential backoff with jitter, x-ratelimit-* logging + proactive throttling,
  * clean client errors (no raw provider message / key leakage), providerUsed / fallbackTriggered metadata.
@@ -36,6 +38,9 @@ const CFG = {
   NIM_BASE_URL: (process.env.FALLBACK_NIM_BASE_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, ''),
   NIM_MODEL: process.env.FALLBACK_NIM_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   NIM_KEY: process.env.FALLBACK_NIM_KEY || '',
+  TESTGEN_BASE_URL: (process.env.TESTGEN_NIM_BASE_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, ''),
+  TESTGEN_MODEL: process.env.TESTGEN_NIM_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  TESTGEN_KEY: process.env.TESTGEN_NIM_KEY || '',
   CONCURRENCY: Math.max(1, Math.min(8, parseInt(process.env.AI_QUEUE_CONCURRENCY || '1', 10) || 1)),
   TIMEOUT_MS: Math.max(5000, parseInt(process.env.AI_REQUEST_TIMEOUT_MS || '120000', 10) || 120000),
   RETRY_AFTER_FALLBACK_MS: Math.max(1000, parseInt(process.env.AI_RETRY_AFTER_FALLBACK_MS || '10000', 10) || 10000)
@@ -49,6 +54,9 @@ function cfg() {
     NIM_BASE_URL: (process.env.FALLBACK_NIM_BASE_URL || CFG.NIM_BASE_URL).replace(/\/$/, ''),
     NIM_MODEL: process.env.FALLBACK_NIM_MODEL || CFG.NIM_MODEL,
     NIM_KEY: process.env.FALLBACK_NIM_KEY || CFG.NIM_KEY,
+    TESTGEN_BASE_URL: (process.env.TESTGEN_NIM_BASE_URL || CFG.TESTGEN_BASE_URL).replace(/\/$/, ''),
+    TESTGEN_MODEL: process.env.TESTGEN_NIM_MODEL || CFG.TESTGEN_MODEL,
+    TESTGEN_KEY: process.env.TESTGEN_NIM_KEY || CFG.TESTGEN_KEY,
     CONCURRENCY: Math.max(1, Math.min(8, parseInt(process.env.AI_QUEUE_CONCURRENCY || String(CFG.CONCURRENCY), 10) || 1)),
     TIMEOUT_MS: CFG.TIMEOUT_MS,
     RETRY_AFTER_FALLBACK_MS: CFG.RETRY_AFTER_FALLBACK_MS
@@ -268,10 +276,12 @@ async function callGroq(body, log, meta) {
   const e = new Error(lastReason || 'failed'); e.fallback = true; e.code = 'GROQ_FAILED'; throw e;
 }
 
-/* ---------- NVIDIA NIM fallback call ---------- */
-async function callNim(body, log, meta) {
+/* ---------- NVIDIA NIM call (fallback, or the test-generation primary with its own key) ---------- */
+async function callNim(body, log, meta, creds) {
   const c = cfg();
-  if (!c.NIM_KEY) fail(503, 'NIM_NOT_CONFIGURED', meta);
+  const cr = creds || { KEY: c.NIM_KEY, BASE_URL: c.NIM_BASE_URL, MODEL: c.NIM_MODEL, logName: 'nim', codePrefix: 'NIM' };
+  const P = cr.codePrefix || 'NIM';
+  if (!cr.KEY) fail(503, P + '_NOT_CONFIGURED', meta);
   const effort = nimReasoningEffort(body);
   let useReasoning = true;
   let useJson = !!body.useJsonMode;
@@ -280,7 +290,7 @@ async function callNim(body, log, meta) {
   const maxAttempts = 3;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const payload = {
-      model: c.NIM_MODEL,
+      model: cr.MODEL,
       messages: body.messages,
       temperature: body.temperature == null ? 0.1 : body.temperature,
       max_tokens: body.maxTokens || 6000
@@ -290,17 +300,17 @@ async function callNim(body, log, meta) {
     if (useJson) payload.response_format = { type: 'json_object' };
     let out;
     try {
-      out = await postJson(c.NIM_BASE_URL + '/chat/completions',
-        { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.NIM_KEY }, payload, c.TIMEOUT_MS);
+      out = await postJson(cr.BASE_URL + '/chat/completions',
+        { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cr.KEY }, payload, c.TIMEOUT_MS);
     } catch (netErr) {
       const why = netErr && netErr.name === 'AbortError' ? 'timeout' : 'network';
-      log.warn('[ai] nim ' + why);
+      log.warn('[ai] ' + (cr.logName || 'nim') + ' ' + why);
       if (attempt < maxAttempts - 1) { await sleep(backoff(attempt)); continue; }
-      fail(why === 'timeout' ? 504 : 502, 'NIM_' + why.toUpperCase(), meta);
+      fail(why === 'timeout' ? 504 : 502, P + '_' + why.toUpperCase(), meta);
     }
-    logRateLimit('nim', out.res, log);
+    logRateLimit(cr.logName || 'nim', out.res, log);
     if (out.res.ok && out.parsed && (out.parsed.choices || out.parsed.output)) {
-      meta.attempts.push({ provider: 'nim', ok: true });
+      meta.attempts.push({ provider: cr.logName || 'nim', ok: true });
       if (!out.parsed.choices && out.parsed.output) {
         out.parsed = { choices: [{ message: { role: 'assistant', content: JSON.stringify(out.parsed.output) }, finish_reason: 'stop' }] };
       }
@@ -310,10 +320,10 @@ async function callNim(body, log, meta) {
     const errStr = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
     const status = out.res.status;
     lastStatus = status;
-    log.warn('[ai] nim http ' + status + (errStr ? ' ' + errStr.slice(0, 160) : ''));
+    log.warn('[ai] ' + (cr.logName || 'nim') + ' http ' + status + (errStr ? ' ' + errStr.slice(0, 160) : ''));
     if (out.res.ok) {
       if (attempt < maxAttempts - 1) { await sleep(backoff(attempt)); continue; }
-      fail(502, 'NIM_BAD_RESPONSE', meta);
+      fail(502, P + '_BAD_RESPONSE', meta);
     }
     if (status === 400) {
       let changed = false;
@@ -323,25 +333,25 @@ async function callNim(body, log, meta) {
       if (changed) { attempt--; continue; }
       // other 400: try once without optional params
       if (useReasoning || useJson || useTopP) { useReasoning = false; useJson = false; useTopP = false; attempt = -1; continue; }
-      fail(400, 'NIM_BAD_REQUEST', meta);
+      fail(400, P + '_BAD_REQUEST', meta);
     }
     if (status === 429) {
       const ra = parseRetryAfter(out.res.headers.get('retry-after'));
       if (attempt < maxAttempts - 1) {
         const wait = Math.min(12000, Math.max(500, ra || backoff(attempt)));
-        log.warn('[ai] nim 429 backoff ' + Math.round(wait) + 'ms');
+        log.warn('[ai] ' + (cr.logName || 'nim') + ' 429 backoff ' + Math.round(wait) + 'ms');
         await sleep(wait); continue;
       }
-      fail(429, 'NIM_RATE_LIMIT', meta);
+      fail(429, P + '_RATE_LIMIT', meta);
     }
     if (status >= 500) {
       if (attempt < maxAttempts - 1) { await sleep(backoff(attempt)); continue; }
-      fail(502, 'NIM_SERVER', meta);
+      fail(502, P + '_SERVER', meta);
     }
-    if (status === 401 || status === 403) fail(503, 'NIM_AUTH', meta);
-    fail(400, 'NIM_BAD_REQUEST', meta);
+    if (status === 401 || status === 403) fail(503, P + '_AUTH', meta);
+    fail(400, P + '_BAD_REQUEST', meta);
   }
-  fail(lastStatus === 429 ? 429 : 502, 'NIM_FAILED', meta);
+  fail(lastStatus === 429 ? 429 : 502, P + '_FAILED', meta);
 }
 
 /* ---------- public chat entry ---------- */
@@ -370,6 +380,23 @@ async function chat(body, opts) {
       } catch (e) {
         if (e instanceof AiError) { e.meta = Object.assign({}, meta); throw e; }
         throw new AiError(502, 'AI_FAILED', meta);
+      }
+    }
+    // AI test generation: try the dedicated NIM key first (TESTGEN_NIM_KEY), then the normal chain
+    if (String(b.task || '').toLowerCase() === 'generate') {
+      const c = cfg();
+      if (c.TESTGEN_KEY) {
+        const tg = { KEY: c.TESTGEN_KEY, BASE_URL: c.TESTGEN_BASE_URL, MODEL: c.TESTGEN_MODEL, logName: 'nim-testgen', codePrefix: 'TESTGEN' };
+        try {
+          const r = await callNim(b, log, meta, tg);
+          meta.providerUsed = 'nim-testgen';
+          r._meta = Object.assign({}, meta, { elapsedMs: Date.now() - started });
+          return r;
+        } catch (e) {
+          log.warn('[ai] testgen failed, fallback: ' + (e && (e.code || e.message)));
+          meta.fallbackTriggered = true;
+          meta.fallbackReason = (e && e.code) || 'testgen_failed';
+        }
       }
     }
     // primary: Groq
@@ -520,6 +547,7 @@ function health() {
     ok: true,
     primary: { provider: 'groq', configured: !!c.GROQ_KEY, model: c.GROQ_MODEL },
     fallback: { provider: 'nim', configured: !!c.NIM_KEY, model: c.NIM_MODEL, baseUrl: c.NIM_BASE_URL },
+    testgen: { provider: 'nim', configured: !!c.TESTGEN_KEY, model: c.TESTGEN_MODEL, baseUrl: c.TESTGEN_BASE_URL },
     queue: queueStats()
   };
 }

@@ -1713,6 +1713,8 @@ h1,h2,h3,h4 { font-family: 'Outfit', sans-serif; }
   background: rgba(15,23,42,.35);
 }
 .path-choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.path-choice-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 820px) { .path-choice-grid.cols-3 { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .path-choice-grid { grid-template-columns: 1fr; } }
 .path-choice-card {
   border: 2px solid var(--border); border-radius: 18px; padding: 28px 22px;
@@ -5405,6 +5407,544 @@ function PhotoQuizStep({ onParsed, onManual, onBack, onTitle, variantCount, onVa
   );
 }
 
+// ===== AI тест үүсгэгч: багшийн материал (PDF / Word / текст / зураг) → AI асуулт =====
+// Бүх дуудлага /api/ai/chat руу task:'generate' болж явна. Сервер TESTGEN_NIM_KEY-ээр
+// ажиллаад, алдаа гарвал Groq → NIM руу автоматаар шилжинэ. Key frontend-д хэзээ ч ирэхгүй.
+const AI_TEST_TEXT_PER_CALL = 18000;
+const AI_TEST_IMG_PER_CALL = 4;
+const AI_TEST_MAX_CALLS = 8;
+const AI_TEST_PDF_TEXT_PAGES = 8;
+const AI_TEST_MAX_PDF_PAGES = 80;
+const AI_TEST_LEVELS = [[1, 'Маш хялбар — текстээс шууд олдох нэг баримт'], [3, 'Хялбар — ойлголт, шууд хэрэглээ'], [5, 'Дунд — тайлбар, харьцуулалт'], [7, 'Хүнд — олон шаттай бодолт, ойролцоо андууруул'], [9, 'Маш хүнд — задлан шинжлэх, нэгтгэх, гүн ойлголт']];
+const aiTestLevelDesc = (n) => { let v = Math.max(1, Math.min(10, Math.round(+n || 5))); let out = AI_TEST_LEVELS[0][1]; for (const [k, d] of AI_TEST_LEVELS) if (v >= k) out = d; return out; };
+const AI_TEST_QTYPES = {
+  mix: 'Холимог: ихэвчлэн сонголттой (mcq), мөн үнэн/худал (tf) болон нөхөх (blank)',
+  mcq: 'Зөвхөн сонголттой (mcq)',
+  tf: 'Зөвхөн үнэн / худал (tf)',
+  blank: 'Зөвхөн нөхөх (blank)'
+};
+const AI_TEST_SCHEMA = '{"title":"","questions":[{"n":1,"text":"","type":"mcq","options":["","","","",""],"answer":"A","topic":"","context":""}]}';
+const AI_TEST_RULES = [
+  'RULES:',
+  '1. Every question MUST be answerable ONLY from the teacher material below. Do not use outside facts. Do not copy a sentence verbatim as the question; write it like a real exam question.',
+  '2. DIFFICULTY: the test quality level is {LEVEL} out of 10. 1 = very easy (one clear fact in one sentence); 5 = medium (understanding, comparison); 10 = very hard (combine information from several places, multi-step reasoning, close plausible distractors). Match this level exactly. Higher level = fewer words copied from the material, more thinking needed.',
+  '3. QUESTION TYPES allowed: {QTYPES}. mcq: EXACTLY 4 options without letters (A-D), exactly one correct, 3 plausible wrong options from the same topic; vary the correct letter; "answer" = letter (A/B/C/D); NEVER add an empty option E. tf: "options":[], "answer":"A" (true) or "B" (false). blank: "options":[], write the gap as "....." in the question text, "answer" = the missing word(s) only (accepted forms separated by "|").',
+  '4. Write EXACTLY {COUNT} questions, numbered n = 1, 2, 3 ... Cover different parts of the material; never ask the same fact twice.',
+  '5. Do NOT ask meta questions about the document (page numbers, exercise numbers, "what does the text say").',
+  '6. "topic" = short chapter / section / theme name from the material. "context" = shared data (table, formula, short passage) the question needs, else "".',
+  '7. Language = the language of the material. Mongolian must be natural and grammatically correct (Cyrillic: Ө ө Ү ү Ё Ш Щ Ъ Ь Ы Э Ю Я). Formulas in plain text (a/b, x^2, H2SO4).',
+  '8. {FORMAT}'
+].join('\n');
+const AI_TEST_FORMAT_JSON = 'Output format: ONLY one valid JSON object, no markdown, no explanation. Use the schema exactly: ' + AI_TEST_SCHEMA;
+const AI_TEST_FORMAT_CHAT = 'Output format: reply briefly in plain text (Mongolian). If you give exam questions, put ALL of them inside ONE ```json fenced code block with exactly this schema: ' + AI_TEST_SCHEMA + ' . Text outside the block is allowed.';
+const aiTestRules = (level, qtype, count, forChat) => AI_TEST_RULES
+  .replace('{LEVEL}', String(level))
+  .replace('{QTYPES}', AI_TEST_QTYPES[qtype] || AI_TEST_QTYPES.mix)
+  .replace('{COUNT}', String(count))
+  .replace('{FORMAT}', forChat ? AI_TEST_FORMAT_CHAT : AI_TEST_FORMAT_JSON);
+
+const aiTestMsgText = (res) => {
+  try {
+    const m = res && res.choices && res.choices[0] && res.choices[0].message;
+    const c = m && m.content;
+    if (typeof c === 'string') return c;
+    if (Array.isArray(c)) return c.map((p) => (typeof p === 'string' ? p : (p && (p.text || p.content)) || '')).join('');
+    return '';
+  } catch (_) { return ''; }
+};
+
+// json:true → {title, questions:[...]} буцаана. json:false → текст буцаана.
+// Ажиглалт: NIM-ийн бодолт (reasoning) токен иддэг тул хариу "length"-ээр тасрах тохиолдол бий.
+// Тийм үед ижил хүсэлтийг 2 дахин том токены хязгаартай дахин илгээнэ.
+const aiTestRequest = async (promptText, images, opts) => {
+  const o = opts || {};
+  let maxTok = Math.max(1200, Math.min(12000, o.maxTokens || 4000));
+  const temp = o.temperature == null ? 0.4 : o.temperature;
+  const modes = o.json ? [true, false] : [false];
+  let lastErr = null;
+  for (const jsonMode of modes) {
+    const parts = [{ type: 'text', text: promptText + (o.json && !jsonMode ? '\n\nReturn ONLY the JSON object. No markdown, no extra text.' : '') }];
+    (images || []).forEach((u) => { if (u) parts.push({ type: 'image_url', image_url: { url: u } }); });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await scanCallGroq(SCAN_GROQ_MODEL, parts, jsonMode, temp, false, maxTok, 'generate');
+        const ch = (res && res.choices && res.choices[0]) || {};
+        const txt = aiTestMsgText(res);
+        const cut = ch.finish_reason === 'length';
+        if (!txt || !txt.trim()) {
+          if (cut && attempt === 0) { maxTok = Math.min(12000, maxTok * 2); continue; }
+          lastErr = new Error('AI хоосон хариу өглөө. Дахин оролдоно уу.'); break;
+        }
+        if (!o.json) return txt;
+        const j = scanExtractJson(txt);
+        if (j && Array.isArray(j.questions) && j.questions.length) return j;
+        if (cut && attempt === 0) { maxTok = Math.min(12000, maxTok * 2); continue; }
+        lastErr = new Error('AI хариуг уншиж чадсангүй. Дахин оролдоно уу.'); break;
+      } catch (e) {
+        lastErr = e;
+        if (e && (e.name === 'AbortError' || e.status === 429 || e.status === 413 || e.status === 401 || e.status === 403)) throw lastErr;
+      }
+    }
+  }
+  throw lastErr || new Error('AI-тай холбогдож чадсангүй.');
+};
+
+const aiTestPushImages = (chunks, label, images) => {
+  const list = (images || []).filter(Boolean);
+  for (let i = 0; i < list.length; i += AI_TEST_IMG_PER_CALL) {
+    chunks.push({ label, text: '', images: list.slice(i, i + AI_TEST_IMG_PER_CALL) });
+  }
+};
+const aiTestPushText = (chunks, label, text) => {
+  const t = String(text || '').trim();
+  if (!t) return;
+  let buf = '';
+  const flush = () => { if (buf.trim()) chunks.push({ label, text: buf.trim(), images: [] }); buf = ''; };
+  t.split(/\n{2,}/).forEach((para) => {
+    let p = String(para || '').trim();
+    if (!p) return;
+    while (p.length > AI_TEST_TEXT_PER_CALL) {
+      flush();
+      chunks.push({ label, text: p.slice(0, AI_TEST_TEXT_PER_CALL), images: [] });
+      p = p.slice(AI_TEST_TEXT_PER_CALL);
+    }
+    if (buf && (buf.length + p.length + 2) > AI_TEST_TEXT_PER_CALL) flush();
+    buf += (buf ? '\n\n' : '') + p;
+  });
+  flush();
+};
+
+// PDF-ийн нэг хуудас: тексттэй бол текст, скан хуудас бол зураг (нэг удаа л уншина)
+const aiTestReadPdfPage = async (entry, pageNo) => {
+  if (!entry || !entry.doc) throw new Error('PDF дахин уншигдсангүй. Файлаа дахин оруулна уу.');
+  if (entry.cache[pageNo]) return entry.cache[pageNo];
+  const page = await entry.doc.getPage(pageNo);
+  let text = '';
+  try {
+    const tc = await page.getTextContent();
+    const vp = page.getViewport({ scale: 1 });
+    const items = (tc.items || []).filter((it) => it.str != null && String(it.str).trim());
+    if (items.length) text = rebuildPdfPageText(items, vp.width) || '';
+  } catch (_) { text = ''; }
+  text = String(text || '').trim();
+  const out = { text: '', image: '' };
+  if (text.replace(/\s/g, '').length >= 40) {
+    out.text = text;
+  } else {
+    try {
+      const base = page.getViewport({ scale: 1 });
+      const k = Math.min(3, 1700 / Math.max(base.width || 1, base.height || 1));
+      const vp = page.getViewport({ scale: k });
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      out.image = scanEncode(c, 0.82);
+    } catch (_) { out.image = ''; }
+  }
+  entry.cache[pageNo] = out;
+  try { page.cleanup(); } catch (_) {}
+  return out;
+};
+
+const aiTestBuildChunks = async (materials, pdfs, status) => {
+  const chunks = [];
+  for (const m of materials || []) {
+    if (m.kind === 'image') { aiTestPushImages(chunks, m.name, [m.image]); continue; }
+    if (m.kind === 'text') { aiTestPushText(chunks, m.name, m.text); continue; }
+    if (m.kind !== 'pdf') continue;
+    const total = Math.max(1, m.totalPages || 1);
+    const from = Math.max(1, Math.min(total, Math.round(+m.from || 1)));
+    const to = Math.max(from, Math.min(total, Math.round(+m.to || total)));
+    if (to - from + 1 > AI_TEST_MAX_PDF_PAGES) throw new Error('«' + m.name + '»-с нэг удаад ' + AI_TEST_MAX_PDF_PAGES + ' хуудас хүртэл сонгоно уу.');
+    const entry = (pdfs || {})[m.id];
+    let tBuf = '', tFrom = 0, tTo = 0, tPages = 0, imgs = [];
+    const flushT = () => {
+      if (tBuf.trim()) aiTestPushText(chunks, m.name + ' (х.' + tFrom + '–' + tTo + ')', tBuf);
+      tBuf = ''; tPages = 0; tFrom = 0; tTo = 0;
+    };
+    const flushI = () => { if (imgs.length) { aiTestPushImages(chunks, m.name + ' (зураг хуудас)', imgs); imgs = []; } };
+    for (let p = from; p <= to; p++) {
+      if (status) status('«' + m.name + '» — хуудас ' + (p - from + 1) + ' / ' + (to - from + 1) + ' уншиж байна...');
+      const pg = await aiTestReadPdfPage(entry, p);
+      if (pg.text) {
+        flushI();
+        if (!tFrom) tFrom = p;
+        tTo = p; tPages++;
+        tBuf += (tBuf ? '\n\n' : '') + '[хуудас ' + p + ']\n' + pg.text;
+        if (tBuf.length >= AI_TEST_TEXT_PER_CALL || tPages >= AI_TEST_PDF_TEXT_PAGES) flushT();
+      } else if (pg.image) {
+        flushT();
+        imgs.push(pg.image);
+        if (imgs.length >= AI_TEST_IMG_PER_CALL) flushI();
+      }
+    }
+    flushT(); flushI();
+  }
+  return chunks;
+};
+
+const aiTestMergeChunks = (chunks, limit) => {
+  const list = chunks.map((c) => ({ label: c.label || '', text: c.text || '', images: (c.images || []).slice() }));
+  while (list.length > limit && list.length > 1) {
+    let bi = 0, best = Infinity;
+    for (let i = 0; i < list.length - 1; i++) {
+      const a = list[i], b = list[i + 1];
+      const w = (a.text.length + b.text.length) + (a.images.length + b.images.length) * 5000;
+      if (w < best) { best = w; bi = i; }
+    }
+    const a = list[bi], b = list[bi + 1];
+    list.splice(bi, 2, {
+      label: a.label && b.label && a.label !== b.label ? (a.label + ' + ' + b.label) : (a.label || b.label),
+      text: [a.text, b.text].filter(Boolean).join('\n\n'),
+      images: a.images.concat(b.images)
+    });
+  }
+  return list;
+};
+
+const aiTestAllocate = (count, chunks) => {
+  const n = chunks.length;
+  if (!n) return [];
+  const w = chunks.map((c) => Math.max(1500, (c.text || '').length + (c.images || []).length * 5000));
+  if (count <= n) {
+    const idx = w.map((x, i) => [x, i]).sort((a, b) => b[0] - a[0]).slice(0, count);
+    const out = chunks.map(() => 0);
+    idx.forEach(([, i]) => { out[i] = 1; });
+    return out;
+  }
+  const totalW = w.reduce((a, b) => a + b, 0);
+  const rem = count - n;
+  const raw = w.map((x) => (rem * x) / totalW);
+  const alloc = raw.map((r) => 1 + Math.floor(r));
+  let used = alloc.reduce((a, b) => a + b, 0);
+  const order = raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0]);
+  let k = 0;
+  while (used < count) { alloc[order[k % n][1]]++; used++; k++; }
+  return alloc;
+};
+
+const aiTestGenerate = async ({ materials, count, level, qtype, pdfs, status }) => {
+  count = Math.max(1, Math.min(50, Math.round(+count || 10)));
+  level = Math.max(1, Math.min(10, Math.round(+level || 5)));
+  if (!materials || !materials.length) throw new Error('Эхлээд материал (PDF, Word, текст эсвэл зураг) оруулна уу.');
+  if (status) status('Материалыг бэлдэж байна...');
+  let chunks = await aiTestBuildChunks(materials, pdfs, status);
+  if (!chunks.length) throw new Error('Материал хоосон байна. Файл оруулаад хуудасны хүрээг сонгоно уу (скан хуудас тод байх ёстой).');
+  chunks = aiTestMergeChunks(chunks, Math.min(AI_TEST_MAX_CALLS, count));
+  const alloc = aiTestAllocate(count, chunks);
+  const jobs = [];
+  chunks.forEach((c, i) => { if (alloc[i] > 0) jobs.push({ c, qn: alloc[i] }); });
+  const all = []; let title = ''; let firstErr = null; let failed = 0;
+  for (let i = 0; i < jobs.length; i++) {
+    const c = jobs[i].c, qn = jobs[i].qn;
+    if (status) status('Хэсэг ' + (i + 1) + ' / ' + jobs.length + ' — AI ' + qn + ' асуулт зохиож байна...');
+    const prompt = [
+      'You are an experienced school teacher and professional exam writer. Create exam questions ONLY from the teacher material below (part ' + (i + 1) + ' of ' + jobs.length + ').',
+      'Return ONLY one JSON object, no markdown: ' + AI_TEST_SCHEMA,
+      aiTestRules(level, qtype, qn),
+      c.text ? ('TEACHER MATERIAL (part ' + (i + 1) + '):\n' + c.text.slice(0, 30000)) : '',
+      c.images && c.images.length ? ('The attached ' + c.images.length + ' image(s) are pages of the same teacher material. Read them carefully and write the questions from them.') : ''
+    ].filter(Boolean).join('\n\n');
+    try {
+      const j = await aiTestRequest(prompt, c.images || [], { json: true, maxTokens: Math.min(12000, 2600 + qn * 420) });
+      if (j && j.title && !title) title = String(j.title).trim().slice(0, 160);
+      const qs = (j && Array.isArray(j.questions)) ? j.questions : [];
+      qs.forEach((q) => { if (q && (q.text || q.question || q.instruction)) all.push(q); });
+      if (!qs.length) failed++;
+    } catch (e) {
+      failed++;
+      if (!firstErr) firstErr = e;
+      console.warn('AI test chunk failed', e && e.message);
+    }
+  }
+  if (!all.length) throw (firstErr || new Error('AI асуулт үүсгэж чадсангүй. Дахин оролдоно уу.'));
+  const raw = all.slice(0, count);
+  if (!title) title = String(materials[0].name || '').replace(/\.[a-z0-9]+$/i, '').slice(0, 120);
+  const mapped = scanMapQuiz({ title, questions: raw }, '');
+  return { title, questions: mapped.questions || [], requested: count, got: (mapped.questions || []).length, failed };
+};
+
+const aiTestExtractQuiz = (txt) => {
+  const s = String(txt || '');
+  const cands = [];
+  const re = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let m;
+  while ((m = re.exec(s))) cands.push(m[1]);
+  cands.push(s);
+  for (const c of cands) {
+    const j = scanExtractJson(c);
+    if (j && Array.isArray(j.questions) && j.questions.length) return j;
+  }
+  return null;
+};
+
+const aiTestChat = async ({ materials, level, qtype, history, userText, pdfs, status }) => {
+  level = Math.max(1, Math.min(10, Math.round(+level || 5)));
+  let mText = '', imgs = [];
+  if (materials && materials.length) {
+    if (status) status('Материал уншиж байна...');
+    let chunks = await aiTestBuildChunks(materials, pdfs, status);
+    chunks = aiTestMergeChunks(chunks, 4);
+    mText = chunks.map((c) => c.text).filter(Boolean).join('\n\n').slice(0, 30000);
+    chunks.forEach((c) => (c.images || []).forEach((u) => { if (imgs.length < 4) imgs.push(u); }));
+  }
+  const hist = (history || []).slice(-10).map((m) => (m.role === 'user' ? 'Teacher: ' : 'Assistant: ') + String(m.content || '').replace(/```[\s\S]*?```/g, '[JSON questions]').slice(0, 2000)).join('\n');
+  const prompt = [
+    'You are a friendly exam-writing assistant for a school teacher. Do NOT invent facts outside the teacher material. Answer briefly and clearly in Mongolian (or in the teacher language).',
+    'You can: explain the material, suggest question ideas, and create or change exam questions from the material.',
+    'When the teacher asks for test questions or asks to change questions, put ALL questions in ONE ```json code block with exactly this schema: ' + AI_TEST_SCHEMA,
+    aiTestRules(level, qtype, 'the number of questions the teacher asks (if not said, 5)', true),
+    mText ? ('TEACHER MATERIAL:\n' + mText) : (imgs.length ? 'The attached image(s) are the teacher material.' : 'The teacher has not uploaded material yet. Ask them to upload a PDF, Word, text or image file.'),
+    hist ? ('CONVERSATION SO FAR:\n' + hist) : '',
+    'TEACHER: ' + userText
+  ].filter(Boolean).join('\n\n');
+  const reply = await aiTestRequest(prompt, imgs, { json: false, maxTokens: 4000, temperature: 0.4 });
+  return { reply, quiz: aiTestExtractQuiz(reply) };
+};
+
+function AiTestStep({ onParsed, onManual, onBack, onTitle, variantCount, onVariantCountChange, currentVariantLabel }) {
+  const [materials, setMaterials] = useState([]);
+  const [reading, setReading] = useState(false);
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [count, setCount] = useState(10);
+  const [level, setLevel] = useState(5);
+  const [qtype, setQtype] = useState('mix');
+  const [chat, setChat] = useState([{ role: 'assistant', content: 'Сайн байна уу! Материалаа (PDF, Word, текст, зураг) оруулаад хуудасны хүрээ, асуултын тоо, чанарыг сонгоод «✨ Тест үүсгэх» дарна уу. Эсвэл надад бичээрэй: «3-р бүлгээс 5 хялбар асуулт», «зөвхөн тооцооны бодлого», «хэцүү болго» гэх мэт.' }]);
+  const [chatMsg, setChatMsg] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const pdfRef = useRef({});
+  const vLabel = currentVariantLabel || 'A';
+
+  useEffect(() => () => {
+    try { Object.values(pdfRef.current).forEach((e) => { try { e.doc.destroy(); } catch (_) {} }); } catch (_) {}
+  }, []);
+
+  const addMaterial = async (file) => {
+    const name = file.name || 'file';
+    const id = 'm' + Date.now() + Math.random().toString(36).slice(2, 6);
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(name);
+    const isDocx = /\.docx$/i.test(name) || /officedocument\.wordprocessingml/i.test(file.type || '');
+    const isTxt = /\.(txt|md|csv)$/i.test(name) || /^text\//i.test(file.type || '');
+    if (/\.doc$/i.test(name)) throw new Error('Хуучин .doc дэмжигдэхгүй. Word дээр «Save as .docx» хийгээд оруулна уу.');
+    if (isPdf) {
+      if (!window.pdfjsLib) throw new Error('PDF сан ачаалагдаагүй. Хуудсыг дахин ачаална уу.');
+      if (file.size > 60e6) throw new Error('PDF 60 MB-аас бага байх ёстой.');
+      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      pdfRef.current[id] = { doc, cache: {} };
+      return { id, name, kind: 'pdf', totalPages: doc.numPages, from: 1, to: Math.min(doc.numPages, 12) };
+    }
+    if (isDocx) {
+      if (!window.mammoth) throw new Error('Word сан ачаалагдаагүй. Хуудсыг дахин ачаална уу.');
+      const res = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      const t = (res.value || '').replace(/\u00a0/g, ' ').trim();
+      if (t.replace(/\s/g, '').length < 20) throw new Error('Word файлаас текст олдсонгүй.');
+      if (t.length > 600000) throw new Error('Word файлын текст хэт урт байна. Хувааж оруулна уу.');
+      return { id, name, kind: 'text', text: t, chars: t.length };
+    }
+    if (isTxt) {
+      const t = (await file.text()).replace(/\u00a0/g, ' ').trim();
+      if (t.replace(/\s/g, '').length < 20) throw new Error('Текст файл хоосон байна.');
+      if (t.length > 600000) throw new Error('Текст файл хэт урт байна. Хувааж оруулна уу.');
+      return { id, name, kind: 'text', text: t, chars: t.length };
+    }
+    const okImg = !file.type || /^image\//i.test(file.type) || /\.(jpe?g|png|webp|bmp|gif)$/i.test(name);
+    if (!okImg) throw new Error('Зөвхөн PDF, Word (.docx), текст (.txt) эсвэл зураг (JPG/PNG) оруулна уу.');
+    const raw = await scanReadFile(file);
+    const img = await scanCompress(raw, 1800, 0.85, false);
+    return { id, name, kind: 'image', image: img };
+  };
+
+  const ingestFiles = async (fileList) => {
+    const files = Array.from(fileList || []).slice(0, 12);
+    if (!files.length) return;
+    setReading(true); setErr('');
+    for (const f of files) {
+      try {
+        setStatus('«' + (f.name || '') + '» уншиж байна...');
+        const m = await addMaterial(f);
+        setMaterials((prev) => [...prev, m].slice(0, 12));
+      } catch (e) { setErr((e && e.message) || 'Файл уншигдсангүй'); }
+    }
+    setReading(false); setStatus('');
+  };
+
+  const setRange = (id, key, val) => {
+    setMaterials((prev) => prev.map((m) => {
+      if (m.id !== id || m.kind !== 'pdf') return m;
+      const total = Math.max(1, m.totalPages || 1);
+      const n = Math.max(1, Math.min(total, Math.round(+val || 1)));
+      const next = { ...m, [key]: n };
+      if (next.from > next.to) { if (key === 'from') next.to = next.from; else next.from = next.to; }
+      return next;
+    }));
+  };
+
+  const removeMaterial = (id) => {
+    if (pdfRef.current[id]) { try { pdfRef.current[id].doc.destroy(); } catch (_) {} delete pdfRef.current[id]; }
+    setMaterials((prev) => prev.filter((m) => m.id !== id));
+  };
+
+  const runGenerate = async () => {
+    if (!materials.length) { setErr('Эхлээд материал (PDF, Word, текст эсвэл зураг) оруулна уу.'); return; }
+    setBusy(true); setErr(''); setStatus('Материалыг бэлдэж байна...');
+    try {
+      const res = await aiTestGenerate({ materials, count, level, qtype, pdfs: pdfRef.current, status: (t) => setStatus(t) });
+      if (!res.questions.length) throw new Error('AI асуулт үүсгэж чадсангүй. Дахин оролдоно уу.');
+      if (res.failed) alert('AI ' + res.got + ' асуулт үүсгэлээ. ' + res.failed + ' хэсэгт алдаа гарсан тул цөөн асуулт орсон байна. Дахин оролдож болно.');
+      if (onTitle && res.title) onTitle(res.title);
+      onParsed(res.questions, res.title || '');
+    } catch (e) {
+      setErr((e && e.message) || 'AI тест үүсгэхэд алдаа гарлаа. Дахин оролдоно уу.');
+    } finally { setBusy(false); setStatus(''); }
+  };
+
+  const takeQuiz = (j) => {
+    const qs = (scanMapQuiz({ title: (j && j.title) || '', questions: (j && j.questions) || [] }, '').questions) || [];
+    if (!qs.length) { setErr('Асуулт олдсонгүй.'); return; }
+    if (onTitle && j && j.title) onTitle(j.title);
+    onParsed(qs, (j && j.title) || '');
+  };
+
+  const sendChat = async () => {
+    const text = chatMsg.trim();
+    if (!text || chatBusy) return;
+    const next = [...chat, { role: 'user', content: text }];
+    setChat(next); setChatMsg(''); setChatBusy(true); setErr('');
+    try {
+      const r = await aiTestChat({ materials, level, qtype, history: next.slice(0, -1), userText: text, pdfs: pdfRef.current, status: (t) => setStatus(t) });
+      setChat((cur) => [...cur, { role: 'assistant', content: r.reply, quiz: r.quiz }]);
+    } catch (e) {
+      setChat((cur) => [...cur, { role: 'assistant', content: '⚠ ' + ((e && e.message) || 'AI хариу өгсөнгүй. Дахин оролдоно уу.') }]);
+    } finally { setChatBusy(false); setStatus(''); }
+  };
+
+  return (
+    <div>
+      <div className="version-indicator" style={{marginBottom:16, flexWrap:'wrap'}}>
+        <div className="version-indicator-icon">{vLabel}</div>
+        <div className="version-indicator-text" style={{flex:'1 1 160px', minWidth:0}}>
+          <div className="version-indicator-label">Хувилбар {vLabel} — AI тест үүсгэх</div>
+          <div className="version-indicator-sub">Багшийн оруулсан материал (PDF / Word / текст / зураг)-аас AI асуулт зохионо.</div>
+        </div>
+        {(variantCount || 1) < 5 && (
+          <button className="btn btn-outline btn-sm" onClick={() => onVariantCountChange && onVariantCountChange()} style={{flexShrink:0}}>➕ Хувилбар</button>
+        )}
+      </div>
+      <div className="ai-hint-box">
+        <div className="ai-icon">🤖</div>
+        <div className="ai-hint-text">
+          <strong>AI тест</strong> — ном, гарын авлага, конспект (PDF, Word, текст) эсвэл хуудасны зураг оруулна. Хуудасны хүрээ, асуултын тоо, чанарын түвшинг (1–10) сонгоод «✨ Тест үүсгэх» дарна. AI зөвхөн таны материал дээр үндэслэж асуулт, хариултын түлхүүр зохионо. Дараа нь багш та өөрөө засаж, нийтэлнэ.
+        </div>
+      </div>
+      {busy ? (
+        <div className="groq-proc">
+          <div className="groq-proc-photo">
+            <div style={{fontSize:56,textAlign:'center'}}>🤖</div>
+            <div className="groq-stamp">AI</div>
+          </div>
+          <div className="parsing-overlay" style={{padding:'28px 8px'}}>
+            <div className="spinner" />
+            <div style={{fontFamily:'Outfit',fontWeight:700}}>{status || 'AI асуулт зохиож байна...'}</div>
+            <div className="text-muted text-sm" style={{marginTop:8}}>Материалаас асуулт үүсгэж байна. Хэдэн арван секунд орж болно.</div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div style={{marginBottom:16}}>
+            <div className="form-label">1. Материал (ном, гарын авлага, конспект)</div>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
+              <label className="btn btn-violet" style={{cursor:'pointer'}}>
+                📁 Файл оруулах
+                <input type="file" accept="image/*,application/pdf,.pdf,.docx,.txt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden
+                  onChange={(e) => { const fl = e.target.files; ingestFiles(fl); e.target.value = ''; }} />
+              </label>
+              <span className="form-hint">PDF (хуудасны хүрээ сонгоно), Word (.docx), текст (.txt), зураг (JPG/PNG)</span>
+            </div>
+            {reading && <div className="form-hint" style={{marginBottom:8}}>⏳ {status || 'Уншиж байна...'}</div>}
+            {materials.map((m) => (
+              <div key={m.id} style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',padding:'8px 10px',border:'1px solid var(--border)',borderRadius:10,marginBottom:6,fontSize:'0.85rem'}}>
+                <span>{m.kind === 'pdf' ? '📕' : m.kind === 'text' ? '📄' : '🖼'}</span>
+                <span style={{flex:'1 1 140px',minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.name}</span>
+                {m.kind === 'pdf' && (
+                  <span style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
+                    Хуудас
+                    <input className="form-input" type="number" min="1" max={m.totalPages} style={{width:70,padding:'4px 6px',fontSize:'0.8rem'}} value={m.from} onChange={(e) => setRange(m.id, 'from', e.target.value)} />
+                    –
+                    <input className="form-input" type="number" min="1" max={m.totalPages} style={{width:70,padding:'4px 6px',fontSize:'0.8rem'}} value={m.to} onChange={(e) => setRange(m.id, 'to', e.target.value)} />
+                    <span className="form-hint">/ {m.totalPages}</span>
+                  </span>
+                )}
+                {m.kind === 'text' && <span className="form-hint">{m.chars.toLocaleString()} тэмдэгт</span>}
+                {m.kind === 'image' && <span className="form-hint">1 хуудас (зураг)</span>}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeMaterial(m.id)}>✕</button>
+              </div>
+            ))}
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label">2. Асуултын тоо</label>
+              <input className="form-input" type="number" min="1" max="50" value={count}
+                onChange={(e) => setCount(Math.max(1, Math.min(50, Math.round(+e.target.value || 1))))} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Асуултын төрөл</label>
+              <select className="form-select" value={qtype} onChange={(e) => setQtype(e.target.value)}>
+                <option value="mix">Холимог (сонголттой + үнэн/худал + нөхөх)</option>
+                <option value="mcq">Зөвхөн сонголттой (A–D)</option>
+                <option value="tf">Зөвхөн үнэн / худал</option>
+                <option value="blank">Зөвхөн нөхөх (бичих)</option>
+              </select>
+            </div>
+          </div>
+          <div className="form-group">
+            <label className="form-label">3. Тестийн чанар (1–10): <b style={{color:'var(--violet)'}}>{level}</b></label>
+            <input type="range" min="1" max="10" step="1" value={level} onChange={(e) => setLevel(+e.target.value)} style={{width:'100%'}} />
+            <div className="form-hint">{level} — {aiTestLevelDesc(level)}. 1 = маш хялбар (текстээс шууд), 10 = маш хүнд (олон хуудасны мэдээллийг нэгтгэж бодох).</div>
+          </div>
+
+          {err && <div className="form-error">⚠ {err}</div>}
+          <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:10,marginBottom:18}}>
+            <button className="btn btn-outline" onClick={onBack}>← Буцах</button>
+            <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+              <button className="btn btn-outline" onClick={onManual}>✏ Гараар</button>
+              <button className="btn btn-violet" onClick={runGenerate} disabled={!materials.length || reading}>✨ Тест үүсгэх</button>
+            </div>
+          </div>
+
+          <div style={{borderTop:'1px dashed var(--border)',paddingTop:14}}>
+            <div className="form-label">💬 AI-тай чат</div>
+            <div className="form-hint" style={{marginBottom:8}}>Жишээ: «1–5-р хуудаснаас 10 хялбар асуулт», «зөвхөн тооцооны бодлого оруул», «зөв хариултыг B болго». AI-ийн буцаасан асуултыг «⬇ Асуултуудыг авах» товчоор засварлах форм руу авна.</div>
+            <div style={{maxHeight:320,overflowY:'auto',display:'flex',flexDirection:'column',gap:8,padding:'4px 2px',marginBottom:10}}>
+              {chat.map((m, i) => (
+                <div key={i} style={{alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth:'92%', background: m.role === 'user' ? 'var(--violet)' : 'var(--surface2)', color: m.role === 'user' ? '#fff' : 'inherit', padding:'8px 12px', borderRadius:12, fontSize:'0.86rem', whiteSpace:'pre-wrap', wordBreak:'break-word'}}>
+                  {m.role === 'assistant' && m.quiz && (
+                    <div style={{marginBottom:6}}>
+                      <button type="button" className="btn btn-violet btn-sm" onClick={() => takeQuiz(m.quiz)}>⬇ Асуултуудыг авах ({m.quiz.questions.length})</button>
+                    </div>
+                  )}
+                  {String(m.content || '').replace(/```(?:json)?[\s\S]*?```/gi, '📋 (асуултууд JSON-оор бэлэн)')}
+                </div>
+              ))}
+              {chatBusy && <div style={{alignSelf:'flex-start',fontSize:'0.84rem',color:'var(--text2)'}}>⏳ AI бодож байна... {status}</div>}
+            </div>
+            <div style={{display:'flex',gap:8}}>
+              <input className="form-input" style={{flex:1,minWidth:0}} placeholder="AI-д бичих... (жишээ: 3-р бүлгээс 5 хялбар асуулт)"
+                value={chatMsg} onChange={(e) => setChatMsg(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } }} />
+              <button className="btn btn-violet" onClick={sendChat} disabled={!chatMsg.trim() || chatBusy}>{chatBusy ? '⏳' : 'Илгээх'}</button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 const fileToCompressedDataUrl = (file, maxSide = 1600, quality = 0.86) => new Promise((resolve, reject) => {
   if (!file || !/^image\//.test(file.type)) { reject(new Error('Зөвхөн зураг сонгоно уу')); return; }
   const reader = new FileReader();
@@ -6081,7 +6621,7 @@ function CreateExam({ onSave, onCancel, initialExam, hasResults }) {
       return [...prev, { label: alpha(prev.length), questions: [] }];
     });
     setActiveVar(nextIdx);
-    setStep2Mode(createPath === 'scan' ? 'photo' : 'parse');
+    setStep2Mode(createPath === 'scan' ? 'photo' : createPath === 'ai' ? 'ai' : 'parse');
     setShowInlinePdf(false); setInlineRaw(''); setInlineErr('');
   };
 
@@ -6090,7 +6630,7 @@ function CreateExam({ onSave, onCancel, initialExam, hasResults }) {
   const selectVariantTab = (idx) => {
     setActiveVar(idx);
     const hasQs = ((variants[idx] && variants[idx].questions) || []).some(q => (q.text || '').trim());
-    setStep2Mode(hasQs ? 'manual' : (createPath === 'scan' ? 'photo' : 'parse'));
+    setStep2Mode(hasQs ? 'manual' : (createPath === 'scan' ? 'photo' : createPath === 'ai' ? 'ai' : 'parse'));
     setShowInlinePdf(false); setInlineRaw(''); setInlineErr('');
   };
 
@@ -6188,13 +6728,13 @@ function CreateExam({ onSave, onCancel, initialExam, hasResults }) {
     <div>
       <div className="page-header">
         <h2 className="page-title">{editing ? '✏ Шалгалт засах' : '✏ Даалгавар бэлдэх'}</h2>
-        <div className="page-sub">{editing ? 'Асуулт, хугацаа, оролдлогын тоо, дүн тооцох горимыг засаад хадгална' : (!createPath ? 'Хэрхэн бэлдэхээ сонгоно уу' : (createPath === 'scan' ? 'Scan · зураг → онлайн форм' : 'Гараар бэлдэх'))}</div>
+        <div className="page-sub">{editing ? 'Асуулт, хугацаа, оролдлогын тоо, дүн тооцох горимыг засаад хадгална' : (!createPath ? 'Хэрхэн бэлдэхээ сонгоно уу' : (createPath === 'scan' ? 'Scan · зураг → онлайн форм' : createPath === 'ai' ? 'AI тест · материал → асуулт' : 'Гараар бэлдэх'))}</div>
       </div>
 
       {!editing && !createPath && (
         <div className="card">
           <div className="card-body">
-            <div className="path-choice-grid">
+            <div className="path-choice-grid cols-3">
               <button type="button" className="path-choice-card" onClick={() => { setCreatePath('manual'); setStep(1); setStep2Mode('manual'); }}>
                 <div className="path-choice-icon">✏️</div>
                 <div className="path-choice-title">Гараар</div>
@@ -6204,6 +6744,11 @@ function CreateExam({ onSave, onCancel, initialExam, hasResults }) {
                 <div className="path-choice-icon">📷</div>
                 <div className="path-choice-title">Scan</div>
                 <div className="path-choice-sub">Цаасан тестийг зургаад автоматаар онлайн тест болгоно. Дараа нь форм дээр хянана.</div>
+              </button>
+              <button type="button" className="path-choice-card" onClick={() => { setCreatePath('ai'); setStep(2); setStep2Mode('ai'); }}>
+                <div className="path-choice-icon">🤖</div>
+                <div className="path-choice-title">AI тест</div>
+                <div className="path-choice-sub">Ном, конспект, PDF, Word файл оруулаад хуудасны хүрээ, асуултын тоо, чанарыг (1–10) сонгоход AI тест зохионо. Багш өөрөө засаад нийтэлнэ.</div>
               </button>
             </div>
             <div style={{marginTop:16,textAlign:'center'}}>
@@ -6289,7 +6834,7 @@ function CreateExam({ onSave, onCancel, initialExam, hasResults }) {
                 <button className="btn btn-outline" onClick={() => (!editing && createPath ? goChooser() : onCancel())}>
                   {(!editing && createPath) ? '← Сонголт' : 'Болих'}
                 </button>
-                <button className="btn btn-primary" onClick={() => { setStep(2); setStep2Mode(createPath === 'scan' ? (currentQCount ? 'manual' : 'photo') : (currentQCount ? 'manual' : 'parse')); }}
+                <button className="btn btn-primary" onClick={() => { setStep(2); setStep2Mode(createPath === 'scan' ? (currentQCount ? 'manual' : 'photo') : createPath === 'ai' ? (currentQCount ? 'manual' : 'ai') : (currentQCount ? 'manual' : 'parse')); }}
                   disabled={!info.title.trim()}>Дараах →</button>
               </div>
             </div>
@@ -6300,7 +6845,9 @@ function CreateExam({ onSave, onCancel, initialExam, hasResults }) {
               <div style={{display:'flex',gap:8,marginBottom:16,flexWrap:'wrap'}}>
                 {(createPath === 'scan'
                   ? [['photo', '📷 Scan'], ['manual', '✏ Хянах / засах']]
-                  : [['parse', '📄 PDF / Текст'], ['manual', '✏ Гараар / Хянах']]
+                  : createPath === 'ai'
+                    ? [['ai', '🤖 AI тест үүсгэх'], ['manual', '✏ Хянах / засах']]
+                    : [['parse', '📄 PDF / Текст'], ['manual', '✏ Гараар / Хянах']]
                 ).map(([id, lbl]) => (
                   <button key={id} className={'btn btn-sm' + (step2Mode === id ? ' btn-violet' : ' btn-outline')}
                     onClick={() => setStep2Mode(id)}>{lbl}</button>
@@ -6312,6 +6859,18 @@ function CreateExam({ onSave, onCancel, initialExam, hasResults }) {
                   onParsed={handleParsed}
                   onManual={handleManual}
                   onBack={goChooser}
+                  onTitle={(t) => setInfo(p => p.title ? p : ({...p, title: t}))}
+                  variantCount={variantCount}
+                  onVariantCountChange={addVariant}
+                  currentVariantLabel={currentVariant.label || alpha(activeVar)}
+                />
+              )}
+
+              {createPath === 'ai' && step2Mode === 'ai' && (
+                <AiTestStep
+                  onParsed={handleParsed}
+                  onManual={handleManual}
+                  onBack={() => setStep(1)}
                   onTitle={(t) => setInfo(p => p.title ? p : ({...p, title: t}))}
                   variantCount={variantCount}
                   onVariantCountChange={addVariant}
