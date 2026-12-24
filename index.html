@@ -4583,7 +4583,11 @@ async function scanCallGroqCore(content, useJsonMode, temperature, noInstruct, m
   if (res.ok && data && data.choices) return data;
   const info = (data && data.error) || {};
   const code = info.code || (data && data.code) || '';
-  const err = new Error((info && info.message) || 'AI үйлчилгээ хариу өгсөнгүй. Дахин оролдоно уу.');
+  let fallbackMsg = 'AI үйлчилгээ хариу өгсөнгүй. Дахин оролдоно уу.';
+  if (!data && (res.status === 404 || res.status === 405 || res.status === 501)) {
+    fallbackMsg = 'AI backend ажиллахгүй байна. Серверийг асаагаад (node server.js) http://127.0.0.1:1771/ хаягаар нээнэ үү.';
+  }
+  const err = new Error((info && info.message) || fallbackMsg);
   err.status = res.status;
   err.code = code;
   if (res.status === 413 || /TOO_LARGE/.test(code)) { err.status = 413; err.tooLarge = true; }
